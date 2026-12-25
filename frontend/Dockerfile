@@ -18,8 +18,13 @@ RUN npm run build
 # Production stage
 FROM nginx:alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
 
-# Apply all supported runtime security updates.
-RUN apk upgrade --no-cache
+# Apply all supported runtime security updates, then remove the inherited curl CLI.
+# This static web runtime uses nginx and BusyBox wget for its health check.
+RUN apk upgrade --no-cache \
+    && apk del curl \
+    && ! apk info -e curl \
+    && nginx -v \
+    && command -v wget
 
 # Add runtime config template support
 COPY docker-entrypoint.sh /docker-entrypoint.d/30-giftgoblin-config.sh
