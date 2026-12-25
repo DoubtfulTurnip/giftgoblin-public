@@ -186,6 +186,7 @@ services:
       - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
     environment:
       - API_URL=${API_URL:-http://localhost:8001}
+      - ANDROID_PACKAGE_NAME=${ANDROID_PACKAGE_NAME:-}
       - ANDROID_CERT_SHA256=${ANDROID_CERT_SHA256:-}
     networks:
       - giftgoblin-network
