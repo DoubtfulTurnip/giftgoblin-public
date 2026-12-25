@@ -1,3 +1,4 @@
+from .test_oauth_app import CHALLENGE, VERIFIER
 import pytest
 
 from app.bootstrap import seed_achievements_if_needed
@@ -141,10 +142,10 @@ def test_first_plex_login_awards_it(client, db_session, oauth_on, monkeypatch):
             return Response(200, {"access_token": "t"})
 
         async def get(self, url, headers=None):
-            return Response(200, {"email": "newbie@example.com", "sub": "plex-1", "preferred_username": "newbie"})
+            return Response(200, {"email": "newbie@example.com", "sub": "plex-1", "preferred_username": "newbie", "email_verified": True})
 
     monkeypatch.setattr("app.api.auth.httpx.AsyncClient", FakeClient)
-    r = client.post("/api/auth/oauth/callback", data={"code": "c", "state": create_oauth_state_token()})
+    r = client.post("/api/auth/oauth/callback", data={"code": "c", "state": create_oauth_state_token(code_challenge=CHALLENGE), "code_verifier": VERIFIER})
     assert r.status_code == 200
     from app.models.user import User
     user = db_session.query(User).filter_by(email="newbie@example.com").one()

@@ -1,4 +1,6 @@
 import base64
+import hashlib
+import hmac
 from typing import Optional
 import io
 import re
@@ -10,6 +12,7 @@ import qrcode
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 from app.bootstrap import seed_achievements_if_needed
 from app.core.app_settings import (
@@ -298,6 +301,9 @@ async def verify_mfa(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is disabled")
+
     if not user.mfa_enabled:
         raise HTTPException(status_code=400, detail="MFA not enabled for this user")
 
@@ -421,10 +427,10 @@ async def oauth_authorize(
     if not oauth.enabled or not app_settings.oauth_login_enabled:
         raise HTTPException(status_code=403, detail="OAuth login is disabled")
 
-    if client == "app" and not PKCE_VALUE_RE.fullmatch(code_challenge or ""):
-        raise HTTPException(status_code=400, detail="A valid code_challenge is required for app sign-in")
+    if client not in (None, "web", "app") or not PKCE_VALUE_RE.fullmatch(code_challenge or ""):
+        raise HTTPException(status_code=400, detail="A valid S256 code challenge is required. Restart sign-in.")
 
-    state = create_oauth_state_token(client)
+    state = create_oauth_state_token(client, code_challenge)
     redirect_uri = oauth.redirect_uri
     if client == "app" and oauth.app_redirect_uri:
         redirect_uri = quote(oauth.app_redirect_uri, safe="")
@@ -436,8 +442,7 @@ async def oauth_authorize(
         f"scope=openid email profile&"
         f"state={state}"
     )
-    if client == "app":
-        auth_url += f"&code_challenge={code_challenge}&code_challenge_method=S256"
+    auth_url += f"&code_challenge={code_challenge}&code_challenge_method=S256"
     return {"auth_url": auth_url}
 
 
@@ -452,8 +457,12 @@ async def oauth_callback(
     state_claims = get_oauth_state_claims(state)
     if state_claims is None:
         raise HTTPException(status_code=400, detail="Invalid or expired OAuth state. Please try logging in again.")
-    if code_verifier is not None and not PKCE_VALUE_RE.fullmatch(code_verifier):
-        raise HTTPException(status_code=400, detail="Invalid code_verifier")
+    expected = state_claims.get("code_challenge")
+    if not isinstance(expected, str) or not PKCE_VALUE_RE.fullmatch(expected) or not PKCE_VALUE_RE.fullmatch(code_verifier or ""):
+        raise HTTPException(status_code=400, detail="OAuth proof missing or expired. Restart sign-in.")
+    actual = base64.urlsafe_b64encode(hashlib.sha256(code_verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+    if not hmac.compare_digest(actual, expected):
+        raise HTTPException(status_code=400, detail="OAuth proof does not match. Restart sign-in.")
 
     app_settings = get_or_create_app_settings(db)
     oauth = get_oauth_config(db)
@@ -471,8 +480,7 @@ async def oauth_callback(
         "client_id": oauth.client_id,
         "client_secret": oauth.client_secret,
     }
-    if code_verifier:
-        token_request["code_verifier"] = code_verifier
+    token_request["code_verifier"] = code_verifier
 
     # Exchange code for token
     async with httpx.AsyncClient() as client:
@@ -495,30 +503,56 @@ async def oauth_callback(
 
         userinfo = userinfo_response.json()
 
-    # Find or create user
+    # Bound identities authenticate by the configured provider and stable subject, not email.
+    if not isinstance(userinfo, dict):
+        raise HTTPException(status_code=400, detail="Invalid identity provider response")
     email = userinfo.get("email")
     oauth_subject = userinfo.get("sub")
     provider_name = app_settings.oauth_provider_name
+    if not isinstance(oauth_subject, str) or not oauth_subject or len(oauth_subject) > 255:
+        raise HTTPException(status_code=403, detail="Identity provider did not return a valid subject")
 
-    user = db.query(User).filter(User.email == email).first()
+    linked = db.query(User).filter(User.oauth_provider == provider_name, User.oauth_subject == oauth_subject).limit(2).all()
+    if len(linked) > 1:
+        raise HTTPException(status_code=403, detail="Ambiguous linked account. Contact an administrator.")
+    user = linked[0] if linked else None
+    if user is None:
+        if db.query(User).filter(User.oauth_subject == oauth_subject).first():
+            raise HTTPException(status_code=403, detail="Account identity does not match. Contact an administrator.")
+        if (userinfo.get("email_verified") is not True or not isinstance(email, str)
+                or not email.strip() or email != email.strip() or len(email) > 255 or "@" not in email):
+            raise HTTPException(status_code=403, detail="A verified email is required for new accounts or account linking.")
+        existing = db.query(User).filter(func.lower(User.email) == email.lower()).limit(2).all()
+        if existing:
+            if (len(existing) != 1 or existing[0].oauth_provider or existing[0].oauth_subject
+                    or existing[0].email != email or not settings.OAUTH_ALLOW_VERIFIED_EMAIL_LINKING):
+                raise HTTPException(status_code=403, detail="Account identity does not match. Sign in locally or contact an administrator.")
+            user = existing[0]
+            if not user.is_active:
+                raise HTTPException(status_code=403, detail="Account is disabled")
+            # Only a deliberate deployment opt-in permits a one-time, verified-email legacy link.
+            user.oauth_provider = provider_name
+            user.oauth_subject = oauth_subject
+        else:
+            username = userinfo.get("preferred_username") or email.split("@")[0]
+            if not isinstance(username, str) or not username.strip() or len(username) > 100:
+                raise HTTPException(status_code=403, detail="Identity provider did not return a valid username")
+            if db.query(User).filter(User.username == username).first():
+                raise HTTPException(status_code=409, detail="Username is already in use. Contact an administrator.")
+            user = User(
+                email=email,
+                username=username,
+                full_name=userinfo.get("name"),
+                oauth_provider=provider_name,
+                oauth_subject=oauth_subject,
+                is_active=True,
+                is_admin=should_grant_admin(db, email),
+                tour_pending=True,
+            )
+            db.add(user)
 
-    if not user:
-        # Create new user
-        user = User(
-            email=email,
-            username=userinfo.get("preferred_username", email.split("@")[0]),
-            full_name=userinfo.get("name"),
-            oauth_provider=provider_name,
-            oauth_subject=oauth_subject,
-            is_active=True,
-            is_admin=should_grant_admin(db, email),
-            tour_pending=True,
-        )
-        db.add(user)
-    else:
-        # Update OAuth info
-        user.oauth_provider = provider_name
-        user.oauth_subject = oauth_subject
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is disabled")
 
     user.last_login = datetime.utcnow()
     db.commit()

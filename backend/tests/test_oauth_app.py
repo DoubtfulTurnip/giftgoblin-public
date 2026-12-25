@@ -37,9 +37,9 @@ def oauth_on(db_session):
     ) = originals
 
 
-def test_web_authorize_has_no_pkce(client, oauth_on):
-    url = client.get("/api/auth/oauth/authorize").json()["auth_url"]
-    assert "code_challenge" not in url
+def test_web_authorize_adds_pkce(client, oauth_on):
+    url = client.get("/api/auth/oauth/authorize", params={"client": "web", "code_challenge": CHALLENGE}).json()["auth_url"]
+    assert f"code_challenge={CHALLENGE}&code_challenge_method=S256" in url
 
 
 def test_app_authorize_requires_challenge(client, oauth_on):
@@ -57,7 +57,7 @@ def test_app_authorize_adds_s256_challenge(client, oauth_on):
 def test_callback_rejects_malformed_verifier(client, oauth_on):
     response = client.post(
         "/api/auth/oauth/callback",
-        data={"code": "c", "state": create_oauth_state_token("app"), "code_verifier": "bad"},
+        data={"code": "c", "state": create_oauth_state_token("app", CHALLENGE), "code_verifier": "bad"},
     )
     assert response.status_code == 400
 
@@ -82,13 +82,13 @@ def test_callback_sends_verifier_to_provider(client, oauth_on, monkeypatch):
     monkeypatch.setattr("app.api.auth.httpx.AsyncClient", FakeClient)
     client.post(
         "/api/auth/oauth/callback",
-        data={"code": "c", "state": create_oauth_state_token("app"), "code_verifier": VERIFIER},
+        data={"code": "c", "state": create_oauth_state_token("app", CHALLENGE), "code_verifier": VERIFIER},
     )
     assert sent["code_verifier"] == VERIFIER
 
     sent.clear()
-    client.post("/api/auth/oauth/callback", data={"code": "c", "state": create_oauth_state_token()})
-    assert "code_verifier" not in sent
+    client.post("/api/auth/oauth/callback", data={"code": "c", "state": create_oauth_state_token(code_challenge=CHALLENGE), "code_verifier": VERIFIER})
+    assert sent["code_verifier"] == VERIFIER
 
 
 class _FakeResponse:
@@ -118,7 +118,7 @@ def test_app_authorize_uses_app_redirect_uri_when_set(client, oauth_on):
     app_url = client.get(
         "/api/auth/oauth/authorize", params={"client": "app", "code_challenge": CHALLENGE}
     ).json()["auth_url"]
-    web_url = client.get("/api/auth/oauth/authorize").json()["auth_url"]
+    web_url = client.get("/api/auth/oauth/authorize", params={"client": "web", "code_challenge": CHALLENGE}).json()["auth_url"]
     assert "redirect_uri=giftgoblin%3A%2F%2Foauth%2Fcallback&" in app_url
     assert "redirect_uri=https://gg.example/oauth/callback&" in web_url
 
@@ -136,10 +136,10 @@ def test_callback_exchange_uses_matching_redirect_uri(client, oauth_on, monkeypa
 
     client.post(
         "/api/auth/oauth/callback",
-        data={"code": "c", "state": create_oauth_state_token("app"), "code_verifier": VERIFIER},
+        data={"code": "c", "state": create_oauth_state_token("app", CHALLENGE), "code_verifier": VERIFIER},
     )
     assert sent["redirect_uri"] == "giftgoblin://oauth/callback"
 
     sent.clear()
-    client.post("/api/auth/oauth/callback", data={"code": "c", "state": create_oauth_state_token()})
+    client.post("/api/auth/oauth/callback", data={"code": "c", "state": create_oauth_state_token(code_challenge=CHALLENGE), "code_verifier": VERIFIER})
     assert sent["redirect_uri"] == "https://gg.example/oauth/callback"

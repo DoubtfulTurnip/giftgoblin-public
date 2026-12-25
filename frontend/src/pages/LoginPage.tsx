@@ -6,10 +6,16 @@ import { Gift, ServerCrash } from 'lucide-react';
 import api from '../services/api';
 import { safeNextPath } from '../utils/redirect';
 import { AuthConfig } from '../types';
-import { beginAppLogin, isNativeApp, openAuthUrl } from '../utils/nativeAuth';
+import { isNativeApp, openAuthUrl } from '../utils/nativeAuth';
+import { beginOAuthLogin, rememberOAuthState } from '../utils/oauthSession';
 
-const requestAuthUrl = async () =>
-  (await api.getOAuthUrl(isNativeApp() ? await beginAppLogin() : undefined)).auth_url;
+const requestAuthUrl = async () => {
+  const native = isNativeApp();
+  const challenge = await beginOAuthLogin(native);
+  const { auth_url } = await api.getOAuthUrl(challenge, native ? 'app' : 'web');
+  rememberOAuthState(native, auth_url);
+  return auth_url;
+};
 
 export function LoginPage() {
   const [searchParams] = useSearchParams();
@@ -24,6 +30,7 @@ export function LoginPage() {
   const [redirecting, setRedirecting] = useState(false);
   const [serverStarting, setServerStarting] = useState(false);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoAuthStarted = useRef(false);
   const { login, verifyMfa } = useAuth();
   const navigate = useNavigate();
   const nextPath = useMemo(() => safeNextPath(searchParams.get('next')), [searchParams]);
@@ -35,7 +42,8 @@ export function LoginPage() {
         setServerStarting(false);
         setAuthConfig(config);
         // Auto-redirect to SSO if local login is disabled and OAuth is available
-        if (!config.local_login_enabled && config.oauth_login_enabled) {
+        if (!config.local_login_enabled && config.oauth_login_enabled && !autoAuthStarted.current) {
+          autoAuthStarted.current = true;
           setRedirecting(true);
           try {
             localStorage.setItem('post_login_redirect', nextPath);
@@ -43,7 +51,8 @@ export function LoginPage() {
             if (isNativeApp()) setRedirecting(false);
           } catch {
             setRedirecting(false);
-            setError('Failed to initiate SSO login.');
+            autoAuthStarted.current = false;
+            setError('Failed to initiate SSO login. Use HTTPS and try again.');
           }
         }
       } catch (err: any) {

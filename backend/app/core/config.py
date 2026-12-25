@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     REDIS_URL: str
     
     # OAuth/OIDC (all optional)
+    # Explicit, temporary migration for trusted verified-email IdPs only.
+    OAUTH_ALLOW_VERIFIED_EMAIL_LINKING: bool = False
     OAUTH_CLIENT_ID: Optional[str] = ""
     OAUTH_CLIENT_SECRET: Optional[str] = ""
     OAUTH_REDIRECT_URI: Optional[str] = ""
