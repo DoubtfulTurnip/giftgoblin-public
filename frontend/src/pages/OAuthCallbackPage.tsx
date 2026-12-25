@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, Alert, LoadingSpinner } from '../components/ui';
 import api from '../services/api';
 import { safeNextPath } from '../utils/redirect';
 import { useAuth } from '../context/AuthContext';
-import { APP_CALLBACK_URL, isAppLoginState, isNativeApp, takeCodeVerifier } from '../utils/nativeAuth';
+import { takeOAuthVerifier } from '../utils/oauthSession';
+import { APP_CALLBACK_URL, isAppLoginState, isNativeApp } from '../utils/nativeAuth';
 
 export function OAuthCallbackPage() {
   const [searchParams] = useSearchParams();
@@ -12,6 +13,7 @@ export function OAuthCallbackPage() {
   const [error, setError] = useState('');
   const { refreshUser } = useAuth();
   const [appLink, setAppLink] = useState('');
+  const started = useRef<string | null>(null);
 
   useEffect(() => {
     const finishLogin = async () => {
@@ -22,6 +24,10 @@ export function OAuthCallbackPage() {
         return;
       }
 
+      const attempt = `${code}:${state}`;
+      if (started.current === attempt) return;
+      started.current = attempt;
+
       if (!isNativeApp() && isAppLoginState(state)) {
         const link = `${APP_CALLBACK_URL}?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`;
         setAppLink(link);
@@ -30,7 +36,12 @@ export function OAuthCallbackPage() {
       }
 
       try {
-        await api.oauthCallback(code, state, isNativeApp() ? takeCodeVerifier() : undefined);
+        const verifier = takeOAuthVerifier(isNativeApp(), state);
+        if (!verifier) {
+          setError('This sign-in was not started here or has expired. Return to login and try again.');
+          return;
+        }
+        await api.oauthCallback(code, state, verifier);
         await refreshUser();
         const nextPath = safeNextPath(localStorage.getItem('post_login_redirect'));
         localStorage.removeItem('post_login_redirect');

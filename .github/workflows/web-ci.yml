@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
-      - run: node --test tests/session-privacy.test.mjs
+      - run: node --test --test-concurrency=1 tests/*.test.mjs
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=moderate
 

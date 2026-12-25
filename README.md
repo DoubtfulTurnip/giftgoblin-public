@@ -16,6 +16,16 @@ For a remote deployment, set the exact externally reachable HTTPS frontend and A
 
 The Postgres and Redis storage are managed by Compose. Back up the database and your secrets before upgrades; never remove the database volume as part of a routine restart.
 
+## Single sign-on and account recovery
+
+Web and Android sign-in use the OAuth authorization code flow with S256 PKCE. A current browser must be served from a secure HTTPS origin (or a browser-trusted loopback origin for development). Register the exact existing web redirect URI and, if used, Android app redirect URI with the identity provider. A sign-in started before an upgrade must be restarted.
+
+A previously linked account signs in using its configured provider name and stable `sub` claim. Never switch to a different identity provider or rename the provider label in an existing deployment without planning the identity migration. A different subject cannot inherit a previously linked account, even if the provider returns the same email. Existing linked users keep their stored email and permissions if the provider email changes. Disabled accounts cannot sign in.
+
+New accounts must receive `email_verified: true` from the configured identity provider. Ensure the provider's genuine verification policy supplies this claim; do not configure an unconditional claim merely to bypass verification. Existing local-only accounts are not automatically linked by email. If the administrator has explicitly reviewed ownership of legacy local accounts and trusts the provider's email verification, the deployment-only `OAUTH_ALLOW_VERIFIED_EMAIL_LINKING=true` setting temporarily allows an unbound, active account to link on an exact verified email. It never overwrites an existing provider/subject link. Leave this setting false by default, supervise the migration, and disable it afterward. Users should otherwise sign in locally or contact the administrator for a planned identity migration.
+
+Before upgrading an OAuth-only deployment, preserve a verified database backup and ensure an active administrator already has the same provider/subject binding or retains an enabled local password recovery path. Do not switch provider configuration during the upgrade. Existing native clients that already implement S256 and submit their verifier remain supported; web clients must reload the updated frontend. Test sign-in with an existing administrator before retiring the previous images.
+
 ## Development
 
     cd frontend

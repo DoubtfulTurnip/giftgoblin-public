@@ -239,9 +239,9 @@ class ApiService {
     return response.data;
   }
 
-  async getOAuthUrl(codeChallenge?: string): Promise<{ auth_url: string }> {
+  async getOAuthUrl(codeChallenge: string, client: 'web' | 'app'): Promise<{ auth_url: string }> {
     const response = await this.api.get('/api/auth/oauth/authorize', {
-      params: codeChallenge ? { client: 'app', code_challenge: codeChallenge } : undefined,
+      params: { client, code_challenge: codeChallenge },
     });
     return response.data;
   }

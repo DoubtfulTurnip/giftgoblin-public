@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+import secrets
 from typing import Optional
 from authlib.jose import JsonWebToken
 from authlib.jose.errors import JoseError
@@ -134,10 +135,12 @@ def verify_mfa_challenge_token(token: str) -> Optional[int]:
         return None
 
 
-def create_oauth_state_token(client: Optional[str] = None) -> str:
+def create_oauth_state_token(client: Optional[str] = None, code_challenge: Optional[str] = None) -> str:
     """Create a short-lived signed state token for OAuth CSRF protection (10 minutes)."""
     expire = datetime.utcnow() + timedelta(minutes=10)
-    payload = {"sub": "oauth_state", "exp": expire}
+    payload = {"sub": "oauth_state", "exp": expire, "jti": secrets.token_urlsafe(24)}
+    if code_challenge:
+        payload["code_challenge"] = code_challenge
     if client == "app":
         payload["client"] = "app"
     encoded_jwt = jwt.encode({"alg": settings.ALGORITHM}, payload, settings.SECRET_KEY)

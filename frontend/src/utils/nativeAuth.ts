@@ -53,21 +53,3 @@ export function isAppLoginState(state: string): boolean {
     return false;
   }
 }
-
-const VERIFIER_KEY = 'oauth_code_verifier';
-
-const base64Url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-
-export async function beginAppLogin(): Promise<string> {
-  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  localStorage.setItem(VERIFIER_KEY, verifier);
-  return base64Url(new Uint8Array(digest));
-}
-
-export function takeCodeVerifier(): string | undefined {
-  const verifier = localStorage.getItem(VERIFIER_KEY);
-  localStorage.removeItem(VERIFIER_KEY);
-  return verifier ?? undefined;
-}

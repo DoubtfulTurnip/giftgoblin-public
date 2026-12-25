@@ -1,3 +1,4 @@
+from .test_oauth_app import CHALLENGE, VERIFIER
 import pytest
 
 from app.core.config import settings
@@ -98,16 +99,16 @@ def test_first_login_starts_tour_but_returning_login_does_not(client, db_session
             return Response({"access_token": "t"})
 
         async def get(self, url, headers=None):
-            return Response({"email": "fresh@example.com", "sub": "p1", "preferred_username": "fresh"})
+            return Response({"email": "fresh@example.com", "sub": "p1", "preferred_username": "fresh", "email_verified": True})
 
     monkeypatch.setattr("app.api.auth.httpx.AsyncClient", FakeClient)
-    state = create_oauth_state_token()
-    assert client.post("/api/auth/oauth/callback", data={"code": "c", "state": state}).status_code == 200
+    state = create_oauth_state_token(code_challenge=CHALLENGE)
+    assert client.post("/api/auth/oauth/callback", data={"code": "c", "state": state, "code_verifier": VERIFIER}).status_code == 200
     user = db_session.query(User).filter_by(email="fresh@example.com").one()
     assert user.tour_pending is True
 
     user.tour_pending = False
     db_session.commit()
-    assert client.post("/api/auth/oauth/callback", data={"code": "c", "state": create_oauth_state_token()}).status_code == 200
+    assert client.post("/api/auth/oauth/callback", data={"code": "c", "state": create_oauth_state_token(code_challenge=CHALLENGE), "code_verifier": VERIFIER}).status_code == 200
     db_session.refresh(user)
     assert user.tour_pending is False
