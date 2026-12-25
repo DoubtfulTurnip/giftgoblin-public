@@ -49,7 +49,7 @@ FETCH_TIER_SETTINGS = (
         "key": "firecrawl_url",
         "env_var": "FIRECRAWL_URL",
         "label": "Firecrawl URL",
-        "help": "Self-hosted Firecrawl instance used for LLM-based structured extraction.",
+        "help": "Self-hosted Firecrawl origin used for ordinary page rendering and product metadata extraction (v2 API).",
         "group": "firecrawl",
         "kind": "url",
     },

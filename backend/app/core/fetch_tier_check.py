@@ -66,15 +66,17 @@ async def _test_browserless_cloud(url: str, secret: str | None) -> dict:
 
 
 async def _test_firecrawl(url: str, secret: str | None) -> dict:
-    """/v0/health/readiness is the endpoint firecrawl's own Docker healthcheck uses."""
+    """Probe current readiness, falling back only when the route is absent."""
     headers = {"Authorization": f"Bearer {secret}"} if secret else None
-    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
-        resp = await client.get(f"{url}/v0/health/readiness", headers=headers)
+    async with httpx.AsyncClient(timeout=_TIMEOUT, follow_redirects=False) as client:
+        resp = await client.get(f"{url}/health/readiness", headers=headers)
+        if resp.status_code == 404:
+            resp = await client.get(f"{url}/v0/health/readiness", headers=headers)
     if resp.status_code == 401:
         return {"ok": False, "detail": "Unauthorized — check the API key"}
     if resp.status_code != 200:
         return {"ok": False, "detail": f"HTTP {resp.status_code}"}
-    return {"ok": True, "detail": "Firecrawl responded OK"}
+    return {"ok": True, "detail": "Firecrawl readiness responded OK (scraping not tested)"}
 
 
 _TESTERS = {
