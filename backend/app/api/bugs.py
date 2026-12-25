@@ -1,5 +1,7 @@
 """Bug report and feature request endpoints."""
 import threading
+import re
+from urllib.parse import urlsplit
 from typing import Optional
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Form, HTTPException, Query
@@ -21,12 +23,47 @@ router = APIRouter()
 VALID_STATUSES = ("open", "in_progress", "resolved", "closed")
 
 
+_STATIC_FEEDBACK_PAGES = {
+    "/", "/setup", "/login", "/oauth/callback", "/register", "/local-login",
+    "/dashboard", "/wishlists", "/shared", "/price-tracker", "/achievements",
+    "/settings", "/admin", "/groups", "/events", "/santa",
+}
+_FEEDBACK_ROUTE_PATTERNS = (
+    (r"/invite/[^/]+", "/invite/:token"),
+    (r"/share/[^/]+", "/share/:token"),
+    (r"/santa/join/[^/]+", "/santa/join/:token"),
+    (r"/santa/me/[^/]+", "/santa/me/:token"),
+    (r"/wishlists/[^/]+", "/wishlists/:id"),
+    (r"/santa/open/[^/]+/[^/]+", "/santa/open/:groupId/:eventId"),
+    (r"/groups/[^/]+/secret-santa/[^/]+", "/groups/:groupId/secret-santa/:eventId"),
+)
+
+
+def _feedback_page(value: Optional[str]) -> Optional[str]:
+    """Record only a route label, never origin, bearer link, query or fragment."""
+    if not value:
+        return None
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return None
+    if parsed.scheme not in ("", "http", "https"):
+        return None
+    path = parsed.path.rstrip("/") or "/"
+    if path in _STATIC_FEEDBACK_PAGES:
+        return path
+    for pattern, label in _FEEDBACK_ROUTE_PATTERNS:
+        if re.fullmatch(pattern, path):
+            return label
+    return None
+
+
 @router.post("/bugs")
 def submit_report(
-    description: str = Form(...),
-    title: Optional[str] = Form(None),
+    description: str = Form(..., max_length=5000),
+    title: Optional[str] = Form(None, max_length=200),
     report_type: str = Form("bug"),
-    page_url: Optional[str] = Form(None),
+    page_url: Optional[str] = Form(None, max_length=8192),
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_current_user),
 ):
@@ -39,7 +76,7 @@ def submit_report(
         title=title.strip() if title and title.strip() else None,
         description=description.strip(),
         report_type=report_type,
-        page_url=page_url,
+        page_url=_feedback_page(page_url),
         user_id=current_user.id if current_user else None,
         username=current_user.username if current_user else "Anonymous",
         status="open",
@@ -53,7 +90,6 @@ def submit_report(
     type_label = "Bug Report" if report_type == "bug" else "Feature Request"
     reporter_name = current_user.username if current_user else "Anonymous"
     summary = report.title or (report.description[:80] + ("…" if len(report.description) > 80 else ""))
-    page_info = f"\n\nPage: {report.page_url}" if report.page_url else ""
 
     for admin in admins:
         # In-app bell notification (admin-only)
@@ -171,7 +207,7 @@ def list_reports(
             "description": r.description,
             "report_type": r.report_type,
             "username": r.username,
-            "page_url": r.page_url,
+            "page_url": _feedback_page(r.page_url),
             "status": r.status,
             "resolution_note": r.resolution_note,
             "resolved_at": r.resolved_at,

@@ -35,7 +35,11 @@ export function BugReportButton({ iconOnly = false }: BugReportButtonProps) {
       if (title.trim()) params.append('title', title.trim());
       params.append('description', description.trim());
       params.append('report_type', reportType);
-      params.append('page_url', window.location.href);
+      // Never send bearer links, resource IDs, query parameters or fragments automatically.
+      const area = window.location.pathname.split('/')[1];
+      if (['setup', 'login', 'register', 'dashboard', 'wishlists', 'shared', 'price-tracker', 'achievements', 'settings', 'admin', 'groups', 'events', 'santa'].includes(area)) {
+        params.append('page_url', `/${area}`);
+      }
       await api.axios.post('/api/bugs', params, {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       });
@@ -104,11 +108,12 @@ export function BugReportButton({ iconOnly = false }: BugReportButtonProps) {
               : 'e.g. I would love to be able to set a due date on wishlists...'
             }
             rows={5}
+            maxLength={5000}
             required
           />
 
           <p className="text-xs text-gray-400">
-            Your {reportType === 'bug' ? 'report' : 'request'} will be sent directly to the admin — no email client needed.
+            Your report will notify the admin. Its summary and description may be visible to others while open; do not include private details, personal links or credentials.
           </p>
 
           <div className="flex space-x-3 pt-1">

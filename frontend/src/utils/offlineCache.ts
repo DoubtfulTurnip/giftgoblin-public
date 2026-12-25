@@ -26,10 +26,20 @@ export function isCacheable(method: string | undefined, url: string | undefined)
   return CACHEABLE.some((prefix) => url.startsWith(prefix));
 }
 
-export function cacheKey(url: string, params?: unknown): string {
+export async function cacheKey(token: string, url: string, params?: unknown): Promise<string | null> {
+  // An opaque session digest prevents cached data from crossing account changes or tabs.
+  // On insecure origins where Web Crypto is unavailable, skip persistent caching safely.
+  if (!globalThis.crypto?.subtle) return null;
+  let digest: ArrayBuffer;
+  try {
+    digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  } catch {
+    return null;
+  }
+  const scope = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   const entries = params ? Object.entries(params as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)) : [];
   const query = entries.length ? JSON.stringify(entries) : '';
-  return `${PREFIX}${url}${query}`;
+  return `${PREFIX}v2:${scope}:${url}${query}`;
 }
 
 function removeOldest(): void {
@@ -83,5 +93,18 @@ export function clearOfflineCache(): void {
       if (key && key.startsWith(PREFIX)) keys.push(key);
     }
     keys.forEach((key) => localStorage.removeItem(key));
+  } catch {}
+}
+
+
+/** Remove the legacy account-agnostic cache without deleting current scoped copies. */
+export function clearLegacyOfflineCache(): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(PREFIX) && !key.startsWith(`${PREFIX}v2:`)) keys.push(key);
+    }
+    keys.forEach(key => localStorage.removeItem(key));
   } catch {}
 }

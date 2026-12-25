@@ -17,3 +17,16 @@ def test_non_owner_cannot_create_item_in_private_wishlist(client, db_session):
 
     assert response.status_code == 403
     assert response.json()["detail"] == "You don't have permission to add items to this wishlist"
+
+
+def test_hidden_profile_full_name_is_not_in_regular_user_directory(client, db_session):
+    owner = create_user(db_session, "hidden@example.com", "hidden")
+    owner.full_name = "Private Name"
+    owner.profile_visible = False
+    viewer = create_user(db_session, "viewer@example.com", "viewer")
+    admin = create_user(db_session, "admin@example.com", "admin", is_admin=True)
+    db_session.commit()
+    directory = client.get("/api/users/", headers=auth_headers(viewer)).json()
+    assert next(row for row in directory if row["id"] == owner.id)["full_name"] is None
+    directory = client.get("/api/users/", headers=auth_headers(admin)).json()
+    assert next(row for row in directory if row["id"] == owner.id)["full_name"] == "Private Name"

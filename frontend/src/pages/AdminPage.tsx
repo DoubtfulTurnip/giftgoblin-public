@@ -1150,9 +1150,7 @@ export function AdminPage() {
                           </td>
                           <td className="py-2 pr-3 max-w-[120px] truncate">
                             {r.page_url ? (
-                              <a href={r.page_url} target="_blank" rel="noopener noreferrer" className="text-goblin-600 dark:text-goblin-400 hover:underline text-xs" title={r.page_url}>
-                                {(() => { try { return new URL(r.page_url).pathname; } catch { return r.page_url; } })()}
-                              </a>
+                              <span className="text-text-muted text-xs" title={r.page_url}>{r.page_url}</span>
                             ) : '—'}
                           </td>
                           <td className="py-2 pr-3 text-center text-xs text-gray-500 dark:text-gray-400">{r.vote_count ?? 0}</td>
