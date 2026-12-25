@@ -39,7 +39,6 @@ pydantic-settings==2.14.2
 python-dotenv==1.2.4
 
 # Price Scraping
-playwright==1.41.0
 beautifulsoup4==4.15.0
 lxml==6.2.1
 

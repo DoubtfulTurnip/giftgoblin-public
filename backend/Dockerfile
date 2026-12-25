@@ -1,6 +1,6 @@
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12-alpine3.23@sha256:9a7b46da82fe49a9118e0aa7e35ac3b831aa53ad4f4ebf3e16654732bc958a62
 
-# Build-time version info — injected by CI
+# Build-time version info â€” injected by CI
 ARG BUILD_VERSION=dev
 ARG BUILD_SHA=unknown
 
@@ -14,17 +14,11 @@ ENV BUILD_SHA=${BUILD_SHA}
 WORKDIR /app
 
 # Install system dependencies
-RUN apt-get update && apt-get install -y \
-    ca-certificates \
-    curl \
-    postgresql-client \
-    libpq-dev \
-    gcc \
-    && rm -rf /var/lib/apt/lists/*
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates postgresql16-client tzdata libstdc++
 
 # Install Python dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 
 # Copy application code
 COPY . .
@@ -40,7 +34,7 @@ EXPOSE 8000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5).close()"]
 
 # Run the application
 CMD ["sh", "/app/docker-entrypoint.sh"]
