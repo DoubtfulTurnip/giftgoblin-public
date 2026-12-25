@@ -1,0 +1,72 @@
+name: Runtime image contracts
+on:
+  pull_request:
+    paths:
+      - '**/Dockerfile'
+      - '**/requirements*.txt'
+      - 'docker-compose.yml'
+      - 'backend/app/services/scraper.py'
+      - '.github/workflows/runtime-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: gift-image-trial
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build clean local-only Compose services and initialise database
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          printf 'POSTGRES_PASSWORD=%s\nSECRET_KEY=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env
+          docker compose config -q
+          docker compose up -d --build --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:8080/ >/dev/null
+          curl -fsS http://127.0.0.1:8001/health
+          curl -fsS http://127.0.0.1:8080/api/auth/setup/status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["setup_required"] and d["user_count"]==0'
+      - name: Test the Alpine backend and active worker contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          redis=$(docker compose ps -q redis)
+          docker build --target test -t gift-backend-test:local backend
+          backend=gift-backend-test:local
+          for component in backend worker; do
+            docker compose exec -T "$component" python -c "import importlib.util; assert importlib.util.find_spec('_sqlite3') is None"
+            docker compose exec -T "$component" sh -ec 'if apk info -e sqlite-libs; then exit 1; fi'
+          done
+          docker run --rm --network "container:$redis" --mount "type=bind,src=$PWD,dst=/source,readonly" --workdir /source/backend --entrypoint sh "$backend" -ec 'pip install --no-cache-dir pytest==9.0.3 && python -m pytest -q -p no:cacheprovider'
+          docker compose exec -T worker sh -ec 'python -c "import tasks; import curl_cffi; import psycopg2; assert \"tasks.fetch_item_metadata\" in tasks.app.tasks; assert \"tasks.scrape_item_price\" in tasks.app.tasks"'
+          docker compose exec -T worker celery -A tasks inspect registered --timeout=10 | grep 'tasks.fetch_item_metadata'
+          docker compose exec -T backend pg_dump --version | grep ' 16\.'
+          docker compose exec -T backend psql --version | grep ' 16\.'
+          docker compose exec -T worker pg_dump --version | grep ' 16\.'
+          docker compose exec -T backend python -c 'from app.core import backup_store; n=backup_store.create("manual"); r=backup_store.restore(n); assert r["database"].startswith("giftgoblin_recovery_"); print("Verified backup recovery with table counts:", len(r["counts"]))'
+      - name: Scan all runtime images without publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz -o "$RUNNER_TEMP/grype.tar.gz"
+          echo "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe  $RUNNER_TEMP/grype.tar.gz" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/grype.tar.gz" -C "$RUNNER_TEMP" grype
+          "$RUNNER_TEMP/grype" db update
+          status=0
+          for component in backend frontend worker; do
+            echo "::group::Runtime scan: $component"
+            image=$(docker compose images -q "$component")
+            "$RUNNER_TEMP/grype" "docker:$image" --fail-on high || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
+      - if: always()
+        name: Stop and remove only this ephemeral test project
+        run: docker compose down -v --timeout 10

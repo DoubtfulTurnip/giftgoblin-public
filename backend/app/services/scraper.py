@@ -2,7 +2,6 @@
 Web scraping service for price updates
 """
 from celery import shared_task
-from playwright.async_api import async_playwright
 from bs4 import BeautifulSoup
 import logging
 
