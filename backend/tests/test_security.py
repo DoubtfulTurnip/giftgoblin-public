@@ -83,3 +83,27 @@ def test_get_optional_current_user_missing_header(db_session):
     result = asyncio.run(get_optional_current_user(authorization=None, db=db_session))
 
     assert result is None
+
+
+def test_mfa_challenge_and_oauth_state_are_not_access_tokens(client, db_session):
+    user = create_user(db_session, "purpose@example.com", "purpose")
+    for token in (create_mfa_challenge_token(user.id), create_oauth_state_token()):
+        response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert response.status_code == 401
+
+
+def test_inactive_user_cannot_authenticate_optional_routes(db_session):
+    user = create_user(db_session, "inactive@example.com", "inactive")
+    user.is_active = False
+    db_session.commit()
+    token = create_access_token({"sub": str(user.id)})
+    assert asyncio.run(get_optional_current_user(authorization=f"Bearer {token}", db=db_session)) is None
+
+
+def test_disabled_account_access_token_requires_sign_in(client, db_session):
+    user = create_user(db_session, "disabled@example.com", "disabled")
+    user.is_active = False
+    db_session.commit()
+    token = create_access_token({"sub": str(user.id)})
+    response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401

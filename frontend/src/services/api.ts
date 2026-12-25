@@ -1,4 +1,4 @@
-import axios, { AxiosInstance, AxiosError } from 'axios';
+import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import {
   AuthResponse,
   AuthConfig,
@@ -31,7 +31,8 @@ import type {
   SantaParticipantAdded, SantaParticipantUpdated, SantaPersonalPath, SantaJoinLink,
   SantaNudgeKind, SantaNudgeResult, SantaLinkAccountsResult, SantaMyEvent, SantaExclusionResult,
 } from '../types/santa';
-import { cacheKey, clearOfflineCache, isCacheable, loadCached, saveCached } from '../utils/offlineCache';
+import { cacheKey, clearLegacyOfflineCache, clearOfflineCache, isCacheable, loadCached, saveCached } from '../utils/offlineCache';
+import { queryClient } from '../utils/queryClient';
 import { markServerDown, markServerUp, markShowingSaved } from '../utils/connectivity';
 
 const runtimeApiUrl = window.__APP_CONFIG__?.API_URL;
@@ -71,9 +72,19 @@ class ApiService {
 
     // Load token from localStorage
     this.token = localStorage.getItem('access_token');
+    clearLegacyOfflineCache();
+    window.addEventListener('storage', event => {
+      if ((event.key === 'access_token' || event.key === null) && localStorage.getItem('access_token') !== this.token) {
+        this.clearSessionState();
+        window.location.reload();
+      }
+    });
 
     // Add auth header interceptor
     this.api.interceptors.request.use((config) => {
+      if (localStorage.getItem('access_token') !== this.token) {
+        throw new Error('Your session changed. Reload to continue.');
+      }
       if (this.token) {
         config.headers.Authorization = `Bearer ${this.token}`;
       }
@@ -81,20 +92,26 @@ class ApiService {
     });
 
     this.api.interceptors.response.use(
-      (response) => {
-        markServerUp();
+      async (response) => {
         const { config } = response;
-        if (isCacheable(config.method, config.url) && !(config as any)._fromCache) {
-          saveCached(cacheKey(config.url as string, config.params), response.data);
+        if (!this.isCurrentRequest(config)) throw new Error('Your session changed.');
+        markServerUp();
+        if (this.token && isCacheable(config.method, config.url) && !(config as any)._fromCache) {
+          const key = await cacheKey(this.token, config.url as string, config.params);
+          if (!this.isCurrentRequest(config)) throw new Error('Your session changed.');
+          if (key) saveCached(key, response.data);
         }
         return response;
       },
       async (error: AxiosError) => {
         const originalRequest = error.config as any;
+        if (originalRequest && !this.isCurrentRequest(originalRequest)) return Promise.reject(new Error('Your session changed.'));
         if (originalRequest && isServerUnreachable(error)) {
           markServerDown();
-          if (isCacheable(originalRequest.method, originalRequest.url)) {
-            const cached = loadCached(cacheKey(originalRequest.url, originalRequest.params));
+          if (this.token && isCacheable(originalRequest.method, originalRequest.url)) {
+            const key = await cacheKey(this.token, originalRequest.url, originalRequest.params);
+            if (!this.isCurrentRequest(originalRequest)) return Promise.reject(new Error('Your session changed.'));
+            const cached = key ? loadCached(key) : null;
             if (cached) {
               markShowingSaved();
               return {
@@ -124,16 +141,27 @@ class ApiService {
     );
   }
 
-  setToken(token: string) {
+  private isCurrentRequest(config: InternalAxiosRequestConfig): boolean {
+    const expected = this.token ? `Bearer ${this.token}` : undefined;
+    return config.headers.Authorization === expected && localStorage.getItem('access_token') === this.token;
+  }
+
+  private clearSessionState() {
     clearOfflineCache();
+    queryClient.clear();
+    sessionStorage.removeItem('gg_session');
+  }
+
+  setToken(token: string) {
     this.token = token;
     localStorage.setItem('access_token', token);
+    this.clearSessionState();
   }
 
   logout() {
-    clearOfflineCache();
     this.token = null;
     localStorage.removeItem('access_token');
+    this.clearSessionState();
   }
 
   isAuthenticated(): boolean {

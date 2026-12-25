@@ -5,7 +5,8 @@ import { isNativeApp, parseAppCallback, parseAppLink } from './utils/nativeAuth'
 import { listenForNotificationTaps } from './utils/pushNotifications';
 import { listenForForegroundPush, startPushNotifications } from './utils/pushNotifications';
 import { syncWebPush } from './utils/webPush';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './utils/queryClient';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
@@ -36,16 +37,6 @@ import { SantaEventPage } from './pages/SantaEventPage';
 import { SantaOpenPage } from './pages/SantaOpenPage';
 import { LoadingSpinner } from './components/ui';
 import { BugReportButton } from './components/BugReportButton';
-
-// Create a client
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 1000 * 60 * 5, // 5 minutes
-      refetchOnWindowFocus: false,
-    },
-  },
-});
 
 // Protected route wrapper
 function ProtectedRoute({ children }: { children: React.ReactNode }) {

@@ -56,6 +56,16 @@ def decode_access_token(token: str) -> Optional[dict]:
         return None
 
 
+def _access_user_id(token: str) -> Optional[int]:
+    """Accept only issued user access tokens, never MFA challenges or OAuth states."""
+    payload = decode_access_token(token)
+    subject = payload.get("sub") if payload else None
+    if not isinstance(subject, str) or not subject.isascii() or not subject.isdecimal() or len(subject) > 10:
+        return None
+    user_id = int(subject)
+    return user_id if 0 < user_id <= 2_147_483_647 else None
+
+
 async def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db)
@@ -67,21 +77,14 @@ async def get_current_user(
         headers={"WWW-Authenticate": "Bearer"},
     )
     
-    payload = decode_access_token(token)
-    if payload is None:
-        raise credentials_exception
-    
-    user_id: str = payload.get("sub")
+    user_id = _access_user_id(token)
     if user_id is None:
         raise credentials_exception
-    
-    user = db.query(User).filter(User.id == int(user_id)).first()
+
+    user = db.query(User).filter(User.id == user_id, User.is_active.is_(True)).first()
     if user is None:
         raise credentials_exception
-    
-    if not user.is_active:
-        raise HTTPException(status_code=400, detail="Inactive user")
-    
+
     return user
 
 
@@ -92,18 +95,10 @@ async def get_optional_current_user(
     """Returns the current user if authenticated, None otherwise. Does not raise 401."""
     if not authorization or not authorization.startswith("Bearer "):
         return None
-    try:
-        token = authorization.split(" ")[1]
-        payload = decode_access_token(token)
-        if payload is None:
-            return None
-        user_id: str = payload.get("sub")
-        if user_id is None:
-            return None
-        user = db.query(User).filter(User.id == int(user_id)).first()
-        return user
-    except Exception:
+    user_id = _access_user_id(authorization.removeprefix("Bearer "))
+    if user_id is None:
         return None
+    return db.query(User).filter(User.id == user_id, User.is_active.is_(True)).first()
 
 
 async def get_current_active_admin(

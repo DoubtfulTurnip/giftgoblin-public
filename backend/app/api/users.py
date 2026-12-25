@@ -216,7 +216,7 @@ async def list_users(
             {
                 "id": user.id,
                 "username": user.username,
-                "full_name": user.full_name
+                "full_name": user.full_name if user.profile_visible or current_user.id == user.id else None
             }
             for user in users
         ]
