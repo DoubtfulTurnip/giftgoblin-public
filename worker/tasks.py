@@ -1233,39 +1233,76 @@ def scrape_metadata_with_browserless(
     return _extract_metadata_from_html(html, url)
 
 
-def scrape_metadata_with_firecrawl(url: str, firecrawl_url: str, api_key: str | None, timeout: float = 70) -> dict:
-    """Scrape via a self-hosted Firecrawl instance's /v1/scrape endpoint (JS rendering)."""
-    import urllib.error as _urlerr
-    import urllib.request as _req
+class FirecrawlRefused(RuntimeError):
+    """An access refusal or verification challenge must end this fetch pipeline."""
 
-    payload = json.dumps({"url": url, "formats": ["html"]}).encode()
+
+def _firecrawl_v2_route_missing(response) -> bool:
+    """Only retry a definitively missing API route, never a target-page 404."""
+    content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+    if response.status_code != 404 or content_type != "text/html":
+        return False
+    # Express's default missing-route response names the actual HTTP method
+    # and path. An ambiguous JSON error or generic 404 is not sufficient.
+    body = response.content[:1024].decode("utf-8", errors="replace")
+    return bool(re.fullmatch(
+        r"\s*(?:<!DOCTYPE html>\s*<html>\s*<head>.*?</head>\s*<body>\s*)?"
+        r"(?:<pre>)?Cannot POST /v2/scrape(?:</pre>)?"
+        r"(?:\s*</body>\s*</html>)?\s*",
+        body, flags=re.DOTALL | re.IGNORECASE,
+    ))
+
+
+def scrape_metadata_with_firecrawl(url: str, firecrawl_url: str, api_key: str | None, timeout: float = 70) -> dict:
+    """Use the current Firecrawl v2 API and extract metadata from ordinary raw HTML."""
+    import requests
+
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    request = _req.Request(f"{firecrawl_url}/v1/scrape", data=payload, headers=headers, method="POST")
+    base = firecrawl_url.rstrip("/")
+    deadline = time.monotonic() + timeout
+    for version, payload_format in ((2, "rawHtml"), (1, "html")):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError("Firecrawl request timed out")
+        try:
+            response = requests.post(
+                f"{base}/v{version}/scrape",
+                json={"url": url, "formats": [payload_format]},
+                headers=headers, timeout=remaining, allow_redirects=False,
+            )
+        except requests.RequestException as exc:
+            # Do not log provider bodies, URLs or credentials from exceptions.
+            raise RuntimeError(f"Firecrawl request failed ({type(exc).__name__})") from None
+        if version == 2 and _firecrawl_v2_route_missing(response):
+            continue
+        break
+
+    if response.status_code in (401, 403, 404, 429, 451, 503):
+        raise FirecrawlRefused(f"Firecrawl request refused or unavailable: HTTP {response.status_code}")
+    if response.status_code != 200:
+        raise RuntimeError(f"Firecrawl request failed: HTTP {response.status_code}")
 
     try:
-        with _req.urlopen(request, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-    except _urlerr.HTTPError as e:
-        try:
-            body = e.read().decode("utf-8", errors="replace")[:500]
-        except Exception:
-            body = ""
-        detail = f": {body}" if body.strip() else ""
-        raise RuntimeError(f"Firecrawl request failed: HTTP {e.code} {e.reason}{detail}")
-    except Exception as e:
-        raise RuntimeError(f"Firecrawl request failed: {e}")
-
-    if not isinstance(data, dict) or not data.get("success"):
-        detail = data.get("error", "unknown error") if isinstance(data, dict) else "invalid response shape"
-        raise RuntimeError(f"Firecrawl returned failure: {detail}")
-
-    html = (data.get("data") or {}).get("html") or ""
-    if not html:
+        data = response.json()
+    except ValueError:
+        raise RuntimeError("Firecrawl returned invalid JSON") from None
+    result = data.get("data") if isinstance(data, dict) else None
+    metadata = result.get("metadata") if isinstance(result, dict) else None
+    page_status = metadata.get("statusCode") if isinstance(metadata, dict) else None
+    if type(page_status) is int and not (200 <= page_status < 300 or page_status == 304):
+        raise FirecrawlRefused(f"Retailer request did not succeed: HTTP {page_status}")
+    if not isinstance(data, dict) or data.get("success") is not True or not isinstance(result, dict):
+        raise RuntimeError("Firecrawl returned failure")
+    # A successful API request does not guarantee a successful target fetch.
+    if type(page_status) is not int:
+        raise RuntimeError("Firecrawl did not report a successful target-page status")
+    html = result.get(payload_format)
+    if not isinstance(html, str) or not html:
         raise RuntimeError("Firecrawl returned empty HTML")
-    if _is_bot_protected(html, 200):
-        raise RuntimeError("Firecrawl response still bot-protected")
+    if _is_bot_protected(html, page_status):
+        raise FirecrawlRefused("Firecrawl response still bot-protected")
 
     return _extract_metadata_from_html(html, url)
 
@@ -1530,6 +1567,9 @@ def _run_tier_firecrawl(url: str) -> dict | None:
             result["_method"] = "firecrawl"
             return result
         return None
+    except FirecrawlRefused as e:
+        _log_error("fetch", str(e), url=url, stage="fetcher", method="firecrawl")
+        return {"_method": "failed", "_error": "firecrawl_refused"}
     except Exception as e:
         print(f"Firecrawl tier failed for {url}: {e}")
         _log_error("fetch", f"firecrawl error: {e}", url=url, stage="fetcher", method="firecrawl")
