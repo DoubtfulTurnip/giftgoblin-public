@@ -38,7 +38,12 @@ jobs:
         run: |
           set -euo pipefail
           redis=$(docker compose ps -q redis)
-          backend=$(docker compose images -q backend)
+          docker build --target test -t gift-backend-test:local backend
+          backend=gift-backend-test:local
+          for component in backend worker; do
+            docker compose exec -T "$component" python -c "import importlib.util; assert importlib.util.find_spec('_sqlite3') is None"
+            docker compose exec -T "$component" sh -ec 'if apk info -e sqlite-libs; then exit 1; fi'
+          done
           docker run --rm --network "container:$redis" --mount "type=bind,src=$PWD,dst=/source,readonly" --workdir /source/backend --entrypoint sh "$backend" -ec 'pip install --no-cache-dir pytest==9.0.3 && python -m pytest -q -p no:cacheprovider'
           docker compose exec -T worker sh -ec 'python -c "import tasks; import curl_cffi; import psycopg2; assert \"tasks.fetch_item_metadata\" in tasks.app.tasks; assert \"tasks.scrape_item_price\" in tasks.app.tasks"'
           docker compose exec -T worker celery -A tasks inspect registered --timeout=10 | grep 'tasks.fetch_item_metadata'
