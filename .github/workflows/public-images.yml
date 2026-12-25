@@ -1,0 +1,69 @@
+name: Publish public web images
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      BASE_IMAGE: ghcr.io/doubtfulturnip/giftgoblin-public
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build amd64 images
+        shell: bash
+        run: |
+          set -euo pipefail
+          build() {
+            docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.licenses=MIT" \
+              --tag "$BASE_IMAGE-$1:sha-$GITHUB_SHA" --file "$2" "$3"
+          }
+          build backend backend/Dockerfile backend
+          build frontend frontend/Dockerfile frontend
+          build worker worker/Dockerfile .
+      - name: Verify image architecture and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          for component in backend frontend worker; do
+            image="$BASE_IMAGE-$component:sha-$GITHUB_SHA"
+            test "$(docker image inspect --format '{{.Architecture}}' "$image")" = amd64
+            test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$GITHUB_SHA"
+          done
+      - name: Scan runtime images before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location \
+            https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz -o grype.tar.gz
+          echo 'eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe  grype.tar.gz' | sha256sum --check -
+          tar -xzf grype.tar.gz grype
+          status=0
+          ./grype db update
+          for component in backend frontend worker; do
+            ./grype "docker:$BASE_IMAGE-$component:sha-$GITHUB_SHA" --fail-on high || status=1
+          done
+          exit "$status"
+      - name: Publish immutable revision tags to the new package names
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          for component in backend frontend worker; do
+            docker push --platform linux/amd64 "$BASE_IMAGE-$component:sha-$GITHUB_SHA"
+          done

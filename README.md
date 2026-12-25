@@ -27,3 +27,5 @@ Run backend tests with Python 3.12, the dependencies in backend/requirements-dev
 ## Release scope
 
 This repository ships web source. GitHub-hosted CI validates the frontend build and backend tests without deployment credentials. It does not publish images or Android packages. The included icon and wordmark were created for this source release and are covered by the repository licence.
+
+The optional manual image workflow builds and scans the three images for the backend, frontend and worker. It publishes immutable revision tags only if all runtime image scans pass; check the workflow status for availability. Until the packages are published, use the source Compose instructions.
