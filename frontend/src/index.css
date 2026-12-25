@@ -1,0 +1,182 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+   DESIGN TOKENS — CSS custom properties
+   Consumed by Tailwind semantic color utilities:
+   bg-surface, bg-surface-raised, bg-surface-overlay,
+   border-border, border-border-subtle,
+   text-text-primary, text-text-secondary, text-text-muted
+   ============================================================ */
+
+:root {
+  /* Light mode — clean white with a warm-neutral hint */
+  --color-surface:          #faf8f1;
+  --color-surface-raised:   #f7f7f8;
+  --color-surface-overlay:  #efefef;
+  --color-border:           #e0e0e2;
+  --color-border-subtle:    #efefef;
+  --color-text-primary:     #20352d;
+  --color-text-secondary:   #52525b;
+  --color-text-muted:       #58685e;
+
+  --sidebar-width: 220px;
+  --header-height: 56px;
+}
+
+.dark {
+  /* Dark mode — neutral charcoal, no brown, subtle gift-ribbon gold hint */
+  --color-surface:          #111113;
+  --color-surface-raised:   #18181b;
+  --color-surface-overlay:  #27272a;
+  --color-border:           #3f3f46;
+  --color-border-subtle:    #27272a;
+  --color-text-primary:     #fafafa;
+  --color-text-secondary:   #a1a1aa;
+  --color-text-muted:       #aaaaaf;
+}
+
+/* ============================================================
+   BASE
+   ============================================================ */
+
+body {
+  font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
+/* Modern focus — ring only for keyboard nav, not mouse clicks */
+*:focus-visible {
+  outline: 2px solid #22c55e;
+  outline-offset: 2px;
+}
+*:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.font-display {
+  font-family: 'Fraunces', Georgia, serif;
+  font-optical-sizing: auto;
+}
+
+/* ============================================================
+   GRAIN OVERLAY — subtle texture on dark surfaces
+   ============================================================ */
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 128px;
+}
+
+/* ============================================================
+   SCROLLBAR
+   ============================================================ */
+
+::-webkit-scrollbar       { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-text-muted); }
+
+/* ============================================================
+   CARD HOVER LIFT
+   No resting shadow — clean editorial look.
+   Lift + warm shadow on hover only.
+   ============================================================ */
+
+.card-lift {
+  transition: transform 0.18s cubic-bezier(0.16,1,0.3,1),
+              border-color 0.18s ease,
+              box-shadow 0.18s cubic-bezier(0.16,1,0.3,1);
+}
+.card-lift:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px -4px rgba(15,13,11,0.5), 0 2px 8px -2px rgba(15,13,11,0.3);
+}
+.dark .card-lift:hover {
+  border-color: #52525b;
+}
+
+/* ============================================================
+   SIDEBAR ACTIVE NAV INDICATOR
+   Green left-border pill on active nav items.
+   ============================================================ */
+
+.nav-item-active {
+  position: relative;
+  background-color: var(--color-surface-overlay);
+  color: #22c55e;
+}
+.nav-item-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 20%;
+  height: 60%;
+  width: 2px;
+  background-color: #22c55e;
+  border-radius: 0 2px 2px 0;
+}
+
+/* ============================================================
+   HEADER BLUR — toggled via .header-scrolled class
+   Added by JS scroll listener after 8px of scroll.
+   ============================================================ */
+
+.header-scrolled {
+  backdrop-filter: blur(12px) saturate(1.5);
+  -webkit-backdrop-filter: blur(12px) saturate(1.5);
+  background-color: rgba(17, 17, 19, 0.88) !important;
+  border-color: #3f3f46 !important;
+}
+
+/* ============================================================
+   STAT BAR SEPARATORS
+   CSS ::before lines between stat-item siblings.
+   Avoids extra JSX divider elements.
+   ============================================================ */
+
+.stat-item { position: relative; }
+.stat-item + .stat-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 15%;
+  height: 70%;
+  width: 1px;
+  background: var(--color-border);
+}
+
+/* ============================================================
+   STAGGERED ANIMATION DELAYS
+   Apply .animate-stagger to a list container; children
+   slide up in sequence.
+   ============================================================ */
+
+.animate-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.animate-stagger > *:nth-child(2) { animation-delay: 60ms; }
+.animate-stagger > *:nth-child(3) { animation-delay: 120ms; }
+.animate-stagger > *:nth-child(4) { animation-delay: 180ms; }
+.animate-stagger > *:nth-child(5) { animation-delay: 240ms; }
+.animate-stagger > *:nth-child(6) { animation-delay: 300ms; }
+
+/* ============================================================
+   UTILITIES
+   ============================================================ */
+
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

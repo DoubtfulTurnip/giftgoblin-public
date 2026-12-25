@@ -1,0 +1,132 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# GHCR authentication token (server-local, never commit)
+.ghcr_token
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+.npm/
+
+# React/Frontend
+/frontend/build
+/frontend/dist
+/frontend/.env.local
+/frontend/.env.development.local
+/frontend/.env.test.local
+/frontend/.env.production.local
+
+# Developer-local agent configuration (may contain authentication)
+/.claude/mcp.json
+/.claude/settings.local.json
+/.mcp.json
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.sublime-project
+*.sublime-workspace
+
+# OS Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Docker
+*.log
+docker-compose.override.yml
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Backups - Never commit these!
+/backend/backups/
+/backups/
+*.sql
+*.sql.gz
+*.tar.gz
+*.dump
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
+celerybeat-schedule.db
+
+# Testing
+.coverage
+.pytest_cache/
+htmlcov/
+.tox/
+.nox/
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+
+# Temporary files
+*.tmp
+*.bak
+*.temp
+.cache/
+
+# Secrets - NEVER COMMIT
+*.pem
+*.key
+*.crt
+*.p12
+secrets.json
+credentials.json
+
+# Playwright
+/test-results/
+/playwright-report/
+/playwright/.cache/
+
+# Android signing keys
+*.keystore
+*.jks
+
+*.rdb

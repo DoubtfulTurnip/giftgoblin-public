@@ -1,0 +1,207 @@
+# GiftGoblin Docker Compose - Build from Source
+#
+# Usage:
+#   cp .env.example .env
+#   # Edit .env with your settings
+#   docker-compose up -d --build
+
+services:
+  ########################################################
+  #                   PostgreSQL                         #
+  ########################################################
+  postgres:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: giftgoblin
+      POSTGRES_USER: giftgoblin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - giftgoblin-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U giftgoblin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ########################################################
+  #                      Redis                           #
+  ########################################################
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - giftgoblin-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ########################################################
+  #                   Backend API                        #
+  ########################################################
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8001}:8000"
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://giftgoblin:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/giftgoblin}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY in .env}
+      - ALGORITHM=HS256
+      - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      - OAUTH_CLIENT_ID=${OAUTH_CLIENT_ID:-}
+      - OAUTH_CLIENT_SECRET=${OAUTH_CLIENT_SECRET:-}
+      - OAUTH_REDIRECT_URI=${OAUTH_REDIRECT_URI:-}
+      - OAUTH_APP_REDIRECT_URI=${OAUTH_APP_REDIRECT_URI:-}
+      - OAUTH_AUTHORIZE_URL=${OAUTH_AUTHORIZE_URL:-}
+      - OAUTH_TOKEN_URL=${OAUTH_TOKEN_URL:-}
+      - OAUTH_USERINFO_URL=${OAUTH_USERINFO_URL:-}
+      - OAUTH_END_SESSION_URL=${OAUTH_END_SESSION_URL:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM_EMAIL=${SMTP_FROM_EMAIL:-}
+      - FCM_SERVICE_ACCOUNT_JSON=${FCM_SERVICE_ACCOUNT_JSON:-}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:8080}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-}
+      - MIGRATION_MAX_ATTEMPTS=${MIGRATION_MAX_ATTEMPTS:-10}
+      - MIGRATION_RETRY_DELAY_SECONDS=${MIGRATION_RETRY_DELAY_SECONDS:-3}
+      - TZ=${TZ:-UTC}
+      - BYPARR_URL=${BYPARR_URL:-}
+      - BROWSERLESS_URL=${BROWSERLESS_URL:-}
+      - BROWSERLESS_TOKEN=${BROWSERLESS_TOKEN:-}
+      - FIRECRAWL_URL=${FIRECRAWL_URL:-}
+      - FIRECRAWL_API_KEY=${FIRECRAWL_API_KEY:-}
+      - BROWSERLESS_CLOUD_URL=${BROWSERLESS_CLOUD_URL:-}
+      - BROWSERLESS_CLOUD_TOKEN=${BROWSERLESS_CLOUD_TOKEN:-}
+      - BROWSERLESS_CLOUD_PROXY=${BROWSERLESS_CLOUD_PROXY:-}
+      - BROWSERLESS_CLOUD_PROXY_COUNTRY=${BROWSERLESS_CLOUD_PROXY_COUNTRY:-}
+      - BROWSERLESS_CLOUD_MODE=${BROWSERLESS_CLOUD_MODE:-}
+      - BROWSERLESS_CLOUD_MONTHLY_LIMIT=${BROWSERLESS_CLOUD_MONTHLY_LIMIT:-}
+    volumes:
+      - ${BACKUPS_DIR:-./backups}:/app/backups
+    networks:
+      - giftgoblin-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  ########################################################
+  #                  Celery Worker                       #
+  ########################################################
+  worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    init: true
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://giftgoblin:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/giftgoblin}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY in .env}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM_EMAIL=${SMTP_FROM_EMAIL:-}
+      - FCM_SERVICE_ACCOUNT_JSON=${FCM_SERVICE_ACCOUNT_JSON:-}
+      - TZ=${TZ:-UTC}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:8080}
+      - BYPARR_URL=${BYPARR_URL:-}
+      - BROWSERLESS_URL=${BROWSERLESS_URL:-}
+      - BROWSERLESS_TOKEN=${BROWSERLESS_TOKEN:-}
+      - FIRECRAWL_URL=${FIRECRAWL_URL:-}
+      - FIRECRAWL_API_KEY=${FIRECRAWL_API_KEY:-}
+      - BROWSERLESS_CLOUD_URL=${BROWSERLESS_CLOUD_URL:-}
+      - BROWSERLESS_CLOUD_TOKEN=${BROWSERLESS_CLOUD_TOKEN:-}
+      - BROWSERLESS_CLOUD_PROXY=${BROWSERLESS_CLOUD_PROXY:-}
+      - BROWSERLESS_CLOUD_PROXY_COUNTRY=${BROWSERLESS_CLOUD_PROXY_COUNTRY:-}
+      - BROWSERLESS_CLOUD_MODE=${BROWSERLESS_CLOUD_MODE:-}
+      - BROWSERLESS_CLOUD_MONTHLY_LIMIT=${BROWSERLESS_CLOUD_MONTHLY_LIMIT:-}
+    volumes:
+      - ${BACKUPS_DIR:-./backups}:/app/backups
+    networks:
+      - giftgoblin-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+
+  ########################################################
+  #                  Celery Beat                         #
+  ########################################################
+  beat:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    init: true
+    restart: unless-stopped
+    command: celery -A tasks beat --loglevel=info
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://giftgoblin:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/giftgoblin}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY in .env}
+      - TZ=${TZ:-UTC}
+    networks:
+      - giftgoblin-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  ########################################################
+  #                    Frontend                          #
+  ########################################################
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
+    environment:
+      - API_URL=${API_URL:-http://localhost:8001}
+      - ANDROID_CERT_SHA256=${ANDROID_CERT_SHA256:-}
+    networks:
+      - giftgoblin-network
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:80/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  giftgoblin-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:

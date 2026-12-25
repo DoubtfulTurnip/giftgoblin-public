@@ -1,0 +1,32 @@
+# Celery and Redis
+celery==5.7.0
+redis==6.4.0
+kombu>=5.7,<5.8
+
+# Database
+sqlalchemy==2.0.25
+psycopg2-binary==2.9.13
+
+# HTTP and Scraping
+curl_cffi>=0.15.0
+beautifulsoup4==4.15.0
+lxml==6.2.1
+
+# Email
+aiosmtplib==5.1.3
+email-validator==2.4.0
+
+# Utilities
+python-dateutil==2.9.0.post0
+python-dotenv==1.2.4
+pydantic-settings==2.1.0
+
+# Encrypts OAuth and email passwords saved from the admin panel
+cryptography>=42.0.0
+google-auth>=2.30.0
+requests>=2.32.0
+pywebpush>=2.0.0
+
+# Required by kombu's Redis transport
+packaging>=23.0
+tzdata
