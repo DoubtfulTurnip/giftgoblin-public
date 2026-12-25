@@ -31,6 +31,7 @@ jobs:
           docker compose config -q
           docker compose up -d --build --wait --wait-timeout 180
           curl -fsS http://127.0.0.1:8080/ >/dev/null
+          docker compose exec -T frontend sh -ec 'if apk info -e curl; then exit 1; fi; nginx -v; command -v wget'
           curl -fsS http://127.0.0.1:8001/health
           curl -fsS http://127.0.0.1:8080/api/auth/setup/status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["setup_required"] and d["user_count"]==0'
       - name: Test the Alpine backend and active worker contracts
