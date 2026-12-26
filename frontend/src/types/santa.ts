@@ -1,4 +1,4 @@
-export type SantaEventStatus = 'pending' | 'drawn' | 'complete';
+export type SantaEventStatus = 'pending' | 'drawn' | 'complete' | 'ended';
 export type SantaParticipantStatus = 'in' | 'opted_out' | 'removed';
 export type SantaAssignmentState = 'none' | 'hidden' | 'locked';
 
@@ -153,6 +153,9 @@ export interface SantaOverviewExclusion {
 }
 
 export interface SantaEventSummary {
+  auto_end_at?: string | null;
+  auto_end_timezone?: string | null;
+  ended_at?: string | null;
   id: number;
   name: string;
   budget: number | null;
@@ -173,6 +176,7 @@ export interface SantaOverview {
 }
 
 export interface SantaEventUpdate {
+  auto_end_year?: number | null;
   name?: string;
   budget?: number | null;
   currency?: string | null;

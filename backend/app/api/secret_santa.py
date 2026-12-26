@@ -50,6 +50,7 @@ async def create_secret_santa(
     currency: Optional[str] = Form(None),
     draw_date: Optional[datetime] = Form(None),
     description: Optional[str] = Form(None),
+    auto_end_year: Optional[int] = Form(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -58,7 +59,13 @@ async def create_secret_santa(
     if group.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the group creator can create a Secret Santa event")
 
+    try:
+        deadline, end_tz = santa.christmas_deadline(auto_end_year, current_user.timezone) if auto_end_year is not None else (None, None)
+    except SantaError as exc:
+        _raise(exc)
     event = SecretSantaEvent(
+        auto_end_at=deadline,
+        auto_end_timezone=end_tz,
         group_id=group_id,
         name=name,
         budget=budget,
@@ -83,6 +90,9 @@ async def create_secret_santa(
         "budget": event.budget,
         "currency": event.currency,
         "status": event.status,
+        "auto_end_at": event.auto_end_at,
+        "auto_end_timezone": event.auto_end_timezone,
+        "ended_at": event.ended_at,
         "created_at": event.created_at,
     }
 
@@ -105,6 +115,7 @@ async def list_secret_santas(
             "budget": e.budget,
             "currency": e.currency,
             "status": e.status,
+            "ended_at": e.ended_at,
             "draw_date": e.draw_date,
             "created_at": e.created_at,
         }
@@ -153,7 +164,7 @@ async def get_secret_santa(
     """Get event details (budget, status, participant count). Does NOT reveal assignments."""
     _get_group_or_404(db, group_id)
     _assert_member(db, group_id, current_user.id)
-    event = _event_in_group(db, group_id, event_id)
+    event = santa.lock_event(db, _event_in_group(db, group_id, event_id))
     if event.status == "pending":
         _seed(db, event)
         db.refresh(event)
@@ -184,6 +195,9 @@ async def get_secret_santa(
         "budget": event.budget,
         "currency": event.currency,
         "status": event.status,
+        "auto_end_at": event.auto_end_at,
+        "auto_end_timezone": event.auto_end_timezone,
+        "ended_at": event.ended_at,
         "draw_date": event.draw_date,
         "participant_count": sum(1 for p in event.participants if p.status == "in"),
         "is_creator": is_creator,
@@ -209,12 +223,14 @@ async def add_exclusion(
     group = _get_group_or_404(db, group_id)
     if group.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the group creator can manage exclusions")
-    event = _event_in_group(db, group_id, event_id)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
     if event.status != "pending":
         raise HTTPException(status_code=400, detail="Cannot modify exclusions after the draw")
 
     _seed(db, event)
-    db.refresh(event)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
+    if event.status != "pending":
+        raise HTTPException(status_code=400, detail="Cannot modify exclusions after the draw")
     active_count = sum(1 for p in event.participants if p.status == "in")
     if active_count <= 2:
         raise HTTPException(status_code=400, detail="Exclusions require at least 3 active participants")
@@ -264,6 +280,9 @@ async def remove_exclusion(
     if group.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the group creator can manage exclusions")
 
+    event = _writable_creator_event(db, group_id, event_id, current_user)
+    if event.status != "pending":
+        raise HTTPException(status_code=400, detail="Cannot modify exclusions after the draw")
     excl = db.query(SecretSantaExclusion).filter(
         SecretSantaExclusion.id == exclusion_id,
         SecretSantaExclusion.event_id == event_id
@@ -287,8 +306,6 @@ async def draw_secret_santa(
     group = _get_group_or_404(db, group_id)
     if group.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the group creator can trigger the draw")
-
-    _seed(db, _event_in_group(db, group_id, event_id))
 
     # Lock the row to prevent concurrent draws producing duplicate assignments
     event = santa.lock_event(db, _event_in_group(db, group_id, event_id))
@@ -330,6 +347,8 @@ async def get_my_assignment(
     _assert_member(db, group_id, current_user.id)
     event = _event_in_group(db, group_id, event_id)
 
+    if event.status == "ended":
+        return {"assigned": False, "message": "This Secret Santa has ended"}
     if event.status == "pending":
         raise HTTPException(status_code=400, detail="The draw has not been performed yet")
 
@@ -419,10 +438,10 @@ async def cancel_secret_santa(
     db: Session = Depends(get_db)
 ):
     """Delete a Secret Santa event at any stage. Creator only; optionally email everyone."""
-    event = _creator_event(db, group_id, event_id, current_user)
+    event = santa.lock_event(db, _creator_event(db, group_id, event_id, current_user))
 
     messages = []
-    if notify:
+    if notify and event.status != 'ended':
         try:
             messages = santa_mail.build_cancellation_messages(db, event)
         except Exception:
@@ -449,6 +468,28 @@ def _creator_event(db: Session, group_id: int, event_id: int, user: User) -> Sec
     if group.created_by != user.id:
         raise HTTPException(status_code=403, detail="Only the group creator can manage this Secret Santa")
     return _event_in_group(db, group_id, event_id)
+
+
+
+def _writable_creator_event(db: Session, group_id: int, event_id: int, user: User) -> SecretSantaEvent:
+    event = _creator_event(db, group_id, event_id, user)
+    try:
+        return santa.require_active(db, event)
+    except SantaError as exc:
+        _raise(exc)
+
+
+@router.post("/{group_id}/secret-santa/{event_id}/end")
+async def end_secret_santa(
+    group_id: int,
+    event_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """End an event without erasing its history or revealing assignments."""
+    event = _creator_event(db, group_id, event_id, current_user)
+    santa.end_event(db, event)
+    return _event_summary(event)
 
 
 def _event_in_group(db: Session, group_id: int, event_id: int) -> SecretSantaEvent:
@@ -480,6 +521,9 @@ def _event_summary(event: SecretSantaEvent) -> dict:
         "budget": event.budget,
         "currency": event.currency,
         "status": event.status,
+        "auto_end_at": event.auto_end_at,
+        "auto_end_timezone": event.auto_end_timezone,
+        "ended_at": event.ended_at,
         "draw_date": event.draw_date,
         "description": event.description,
     }
@@ -491,6 +535,7 @@ class EventUpdate(BaseModel):
     currency: Optional[str] = Field(None, min_length=3, max_length=3)
     draw_date: Optional[datetime] = None
     description: Optional[str] = Field(None, max_length=5000)
+    auto_end_year: Optional[int] = None
 
     @field_validator("name")
     @classmethod
@@ -536,7 +581,7 @@ async def organiser_overview(
         }
     return {
         "event": _event_summary(event),
-        "join_path": f"/santa/join/{event.join_token}" if event.join_token else None,
+        "join_path": f"/santa/join/{event.join_token}" if event.join_token and event.status != "ended" else None,
         "join_enabled": bool(event.join_enabled),
         "participants": [
             {
@@ -563,7 +608,7 @@ async def organiser_overview(
             if ex.participant_a is not None and ex.participant_b is not None
         ],
         "progress": santa.progress(event),
-        "notify_count": len(santa_mail.notifiable(event)),
+        "notify_count": 0 if event.status == "ended" else len(santa_mail.notifiable(event)),
     }
 
 
@@ -576,7 +621,7 @@ async def link_accounts(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    event = _creator_event(db, group_id, event_id, current_user)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
     candidates = [p for p in event.participants if p.email and p.status != "removed" and p.user_id is None]
     linked = sum(1 for p in candidates if santa.link_account_by_email(db, p))
     return {"linked": linked}
@@ -590,8 +635,16 @@ async def update_secret_santa(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    event = _creator_event(db, group_id, event_id, current_user)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
     fields = body.model_fields_set
+    if "auto_end_year" in fields:
+        try:
+            event.auto_end_at, event.auto_end_timezone = (
+                santa.christmas_deadline(body.auto_end_year, current_user.timezone)
+                if body.auto_end_year is not None else (None, None)
+            )
+        except SantaError as exc:
+            _raise(exc)
     if "name" in fields:
         if body.name is None:
             raise HTTPException(status_code=422, detail="Name cannot be blank")
@@ -617,7 +670,7 @@ async def add_participant(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    event = _creator_event(db, group_id, event_id, current_user)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
     try:
         participant, token = santa.join_as_guest(
             db, event, body.display_name, body.email, None, None, source="organiser"
@@ -636,7 +689,7 @@ async def update_participant(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    event = _creator_event(db, group_id, event_id, current_user)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
     p = _participant_or_404(db, event, participant_id)
     try:
         santa.update_participant(
@@ -655,7 +708,7 @@ async def remove_participant(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    event = _creator_event(db, group_id, event_id, current_user)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
     if event.status != "pending":
         raise HTTPException(status_code=400, detail="Cannot remove people after the draw")
     p = _participant_or_404(db, event, participant_id)
@@ -680,7 +733,7 @@ async def regenerate_participant_link(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    event = _creator_event(db, group_id, event_id, current_user)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
     p = _participant_or_404(db, event, participant_id)
     return _personal_path(santa.regenerate_token(db, p))
 
@@ -693,7 +746,7 @@ async def email_participant_link(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    event = _creator_event(db, group_id, event_id, current_user)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
     p = _participant_or_404(db, event, participant_id)
     if p.user_id is not None or p.source == "member":
         raise HTTPException(status_code=400, detail="This person signs in with their GiftGoblin account.")
@@ -713,7 +766,7 @@ async def rotate_join_link(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    event = _creator_event(db, group_id, event_id, current_user)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
     event.join_token = secrets.token_urlsafe(24)
     db.commit()
     return {"join_path": f"/santa/join/{event.join_token}", "join_enabled": bool(event.join_enabled)}
@@ -727,7 +780,7 @@ async def set_join_enabled(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    event = _creator_event(db, group_id, event_id, current_user)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
     event.join_enabled = body.join_enabled
     db.commit()
     return {"join_path": f"/santa/join/{event.join_token}", "join_enabled": bool(event.join_enabled)}
@@ -745,6 +798,7 @@ async def my_link(
     _assert_member(db, group_id, current_user.id)
     event = _event_in_group(db, group_id, event_id)
     try:
+        santa.require_active(db, event)
         participant = santa.join_as_user(db, event, current_user)
         if participant.status == "removed":
             raise SantaError(403, "You have been removed from this Secret Santa.")
@@ -782,7 +836,7 @@ async def nudge_participants(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    event = _creator_event(db, group_id, event_id, current_user)
+    event = _writable_creator_event(db, group_id, event_id, current_user)
     try:
         return santa_mail.send_nudges(db, event, body.kind)
     except SantaError as exc:

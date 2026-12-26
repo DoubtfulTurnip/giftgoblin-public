@@ -462,7 +462,7 @@ export function GroupsPage() {
                             <div className="flex items-center justify-between gap-3">
                               <span className="font-medium text-text-primary break-words">{evt.name}</span>
                               <Badge variant={evt.status === 'complete' ? 'success' : evt.status === 'drawn' ? 'info' : 'default'}>
-                                {evt.status === 'drawn' ? 'Drawn' : evt.status === 'complete' ? 'Complete' : 'Draft'}
+                                {evt.status === 'drawn' ? 'Drawn' : evt.status === 'complete' ? 'Complete' : evt.status === 'ended' ? 'Ended' : 'Draft'}
                               </Badge>
                             </div>
                             {evt.budget != null && (
@@ -479,7 +479,7 @@ export function GroupsPage() {
                                   Manage<span className="sr-only"> {evt.name}</span>
                                 </Link>
                               )}
-                              <OpenMyPageButton groupId={groupDetail.id} eventId={evt.id} eventName={evt.name} />
+                              {evt.status !== 'ended' && <OpenMyPageButton groupId={groupDetail.id} eventId={evt.id} eventName={evt.name} />}
                             </div>
                           </li>
                         ))}

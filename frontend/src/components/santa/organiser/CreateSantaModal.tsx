@@ -9,6 +9,7 @@ import { Button, Modal } from '../../ui';
 import { ErrorSummary, Field, inputClass, motionSafe, primaryClass } from '../santaForm';
 import type { SummaryEntry } from '../santaForm';
 import { CurrencySelect, ErrorLine } from './organiserShared';
+import { ChristmasEndField } from './ChristmasEndField';
 import { santaErrorMessage } from '../../../utils/santaErrors';
 
 interface CreateSantaModalProps {
@@ -32,6 +33,7 @@ function CreateForm({ groupId, onClose }: { groupId: number; onClose: () => void
   const [name, setName] = useState('Secret Santa');
   const [budget, setBudget] = useState('');
   const [currency, setCurrency] = useState('');
+  const [endYear, setEndYear] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<{ name?: string; budget?: string }>({});
   const [formError, setFormError] = useState('');
@@ -56,6 +58,7 @@ function CreateForm({ groupId, onClose }: { groupId: number; onClose: () => void
     try {
       const created = await api.createSecretSanta(groupId, name.trim(), budgetNumber, currency || undefined, {
         description: note.trim() || undefined,
+        auto_end_year: endYear ?? undefined,
       });
       void queryClient.invalidateQueries({ queryKey: ['secretSantas', groupId] });
       void queryClient.invalidateQueries({ queryKey: ['myEvents'] });
@@ -115,6 +118,7 @@ function CreateForm({ groupId, onClose }: { groupId: number; onClose: () => void
           <textarea id="new-note" rows={3} maxLength={5000} value={note} onChange={(e) => setNote(e.target.value)} aria-describedby={d} className={clsx(inputClass, 'border-border')} />
         )}
       </Field>
+      <ChristmasEndField year={endYear} onChange={setEndYear} />
       <div className="flex flex-wrap justify-end gap-3 pt-1">
         <Button type="button" variant="secondary" className={clsx('min-h-[44px]', motionSafe)} onClick={onClose} disabled={saving}>
           Cancel

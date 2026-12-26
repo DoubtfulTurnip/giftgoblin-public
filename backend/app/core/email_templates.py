@@ -302,7 +302,7 @@ def price_watch_paused_admin_email(name: str, title: str, reason: str, detail: s
     text = _text(
         f"Hi {name},",
         f"Price watching was paused for \"{title}\" after {_plural(failures, 'failed check')} in a row. "
-        f"Everyone watching it ({watchers}) has been told.",
+        f"Everyone watching it ({watchers}) will get a grouped update.",
         f"Likely reason: {reason}. {detail}",
         f"Switch it back on in the Admin panel under Price watching: {admin_url}" if admin_url
         else "Switch it back on in the Admin panel under Price watching.",
@@ -312,7 +312,7 @@ def price_watch_paused_admin_email(name: str, title: str, reason: str, detail: s
         heading("Price watching paused", f"An item stopped being checked: {title}.", icon="&#9208;&#65039;"),
         p("Hi ", b(name), ","),
         p("Price watching was paused for ", b(title), " after ", b(_plural(failures, "failed check")), " in a row. ",
-          f"Everyone watching it ({watchers}) has been told."),
+          f"Everyone watching it ({watchers}) will get a grouped update."),
         box(p(b(reason)), p(detail, muted=True, small=True)),
         p("You can see every paused item and switch them back on in the Admin panel under Price watching."),
         buttons(("Open Admin Panel", admin_url), ("View item", target)),

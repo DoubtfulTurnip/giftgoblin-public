@@ -41,3 +41,21 @@ This repository ships web source. GitHub-hosted CI validates the frontend build 
 The optional manual image workflow builds and scans the three images for the backend, frontend and worker. It publishes immutable revision tags only if all runtime image scans pass; check the workflow status for availability. Until the packages are published, use the source Compose instructions.
 
 The production images use PostgreSQL only; the Docker test target retains SQLite for local in-memory tests.
+
+
+### Ending Secret Santa and email digests
+
+Organisers can select **End event** and confirm to close a Secret Santa without deleting history.
+Joining, reveals and guest wishlist sharing close. At creation or when editing details, select
+**End automatically on Christmas Day** and the year. The event closes after 25 December
+in the organiser's saved profile timezone (UTC if unset); existing events are not enrolled
+automatically. The worker checks for due endings every five minutes.
+
+Price-check warnings, paused watches, price drops, fetch-tier status and new admin feedback
+reports are queued in a durable per-account daily digest. It is eligible for delivery at noon
+UTC; the worker checks at 15 minutes past each hour and retries failed deliveries, with
+deduplication and current account/watch-access checks. The digest contains all update titles;
+very large digests abbreviate the remaining details. Birthday reminders are also grouped per
+recipient, while existing daily wishlist updates, monthly broken-link summaries and reservation
+expiry emails keep their original cadence and recipient preferences. Sign-in/recovery codes,
+invitations, explicit link requests and other time-sensitive transactional messages remain immediate.

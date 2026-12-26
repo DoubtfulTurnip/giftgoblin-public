@@ -173,6 +173,13 @@ export function SantaPersonPage() {
   }
 
   const { event, me, roster, assignment } = data;
+  if (event.status === 'ended') return (
+    <SantaShell>
+      <h1 className="font-display text-2xl text-text-primary">{event.name}</h1>
+      <Card><CardContent className="space-y-2"><h2 className="font-display text-lg text-text-primary">This Secret Santa has ended.</h2><p className="text-text-secondary">Gift reveals and sharing have closed. Your history is kept.</p></CardContent></Card>
+      <EventInfoCard event={event} />
+    </SantaShell>
+  );
   const optedOut = me.status === 'opted_out';
   const pending = event.status === 'pending';
   const notInDraw = !pending && assignment.state === 'none';

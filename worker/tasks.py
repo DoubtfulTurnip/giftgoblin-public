@@ -299,6 +299,14 @@ BIRTHDAY_REMINDER_DAYS = 7
 
 # Celery Beat Schedule
 app.conf.beat_schedule = {
+    'send-shopping-digests': {
+        'task': 'tasks.flush_shopping_digests',
+        'schedule': crontab(minute=15),  # Due at noon UTC; hourly retry without duplicate sends
+    },
+    'end-due-secret-santas': {
+        'task': 'tasks.end_due_secret_santas',
+        'schedule': crontab(minute='*/5'),
+    },
     'check-prices-daily': {
         'task': 'tasks.check_all_item_prices',
         'schedule': crontab(hour=3, minute=0),  # Daily at 3 AM
@@ -336,6 +344,29 @@ app.conf.beat_schedule = {
         'schedule': crontab(minute=30),  # Hourly
     },
 }
+
+
+@app.task
+def flush_shopping_digests():
+    from app.services.email_digest import flush
+    from app.core.mailer import send_email as deliver
+
+    db = SessionLocal()
+    try:
+        return flush(db, deliver, _frontend_url())
+    finally:
+        db.close()
+
+
+@app.task
+def end_due_secret_santas():
+    from app.services.santa import close_due_events
+
+    db = SessionLocal()
+    try:
+        return {"ended": close_due_events(db)}
+    finally:
+        db.close()
 
 
 @app.task
@@ -385,10 +416,10 @@ def _price_watchers(db, item_id: int) -> list:
     from sqlalchemy import text as _text
 
     return db.execute(_text("""
-        SELECT u.email, u.username, u.full_name
+        SELECT u.id, u.email, u.username, u.full_name
         FROM item_watches iw
         JOIN users u ON u.id = iw.user_id
-        WHERE iw.item_id = :item_id AND u.email IS NOT NULL AND u.email != ''
+        WHERE iw.item_id = :item_id AND u.is_active = true AND u.email IS NOT NULL AND u.email != ''
     """), {"item_id": item_id}).fetchall()
 
 
@@ -396,12 +427,13 @@ def _price_admins(db) -> list:
     from sqlalchemy import text as _text
 
     return db.execute(_text("""
-        SELECT email, username, full_name FROM users
+        SELECT id, email, username, full_name FROM users
         WHERE is_admin = :yes AND is_active = :yes AND email IS NOT NULL AND email != ''
     """), {"yes": True}).fetchall()
 
 
 def _send_price_watch_emails(db, item, stage: str, reason: str, failures: int, pause_after: int) -> None:
+    from app.services.email_digest import enqueue
     from app.core.email_templates import (
         price_watch_paused_admin_email,
         price_watch_paused_email,
@@ -420,12 +452,12 @@ def _send_price_watch_emails(db, item, stage: str, reason: str, failures: int, p
         else:
             mail = price_watch_paused_email(name, item.title, label, detail, failures,
                                             item.wishlist_id, item.id, base_url)
-        send_email.delay(watcher.email, mail.subject, mail.text, mail.html)
+        enqueue(db, watcher.id, mail, audience='watcher', item_id=item.id, event_key=f'watch-{stage}-{reason}-{failures}')
     if stage == "paused" and watchers:
         for admin in _price_admins(db):
             mail = price_watch_paused_admin_email(admin.full_name or admin.username, item.title, label, detail,
                                                   failures, len(watchers), item.wishlist_id, item.id, base_url)
-            send_email.delay(admin.email, mail.subject, mail.text, mail.html)
+            enqueue(db, admin.id, mail, audience='admin', item_id=item.id, event_key=f'watch-{stage}-{reason}-{failures}')
 
 
 def _record_price_failure(db, item_id: int, reason: str) -> None:
@@ -456,9 +488,9 @@ def _record_price_failure(db, item_id: int, reason: str) -> None:
         elif failures >= warn_after and item.price_warned_at is None:
             db.execute(_text("UPDATE items SET price_warned_at = :now WHERE id = :id"), {"now": now, "id": item_id})
             stage = "warning"
-        db.commit()
         if stage:
             _send_price_watch_emails(db, item, stage, reason, failures, pause_after)
+        db.commit()
     except Exception as exc:
         db.rollback()
         _log_error("price_watch", f"Could not record price failure ({type(exc).__name__})", item_id=item_id)
@@ -472,6 +504,8 @@ def _resume_phrase(seconds: float) -> str:
 
 
 def _send_fetch_tier_admin_email(template, *args):
+    from app.services.email_digest import enqueue
+
     db = SessionLocal()
     try:
         base_url = _frontend_url()
@@ -482,7 +516,8 @@ def _send_fetch_tier_admin_email(template, *args):
                 continue
             recipients.add(email.casefold())
             mail = template(admin.full_name or admin.username, *args, base_url)
-            send_email.delay(email, mail.subject, mail.text, mail.html)
+            enqueue(db, admin.id, mail, audience='admin', event_key=f'{template.__name__}:{args[0]}')
+        db.commit()
     finally:
         db.close()
 
@@ -1745,6 +1780,7 @@ def send_price_alert(item_id: int, old_price: float, new_price: float):
     """Send email notification to users watching an item when its price drops."""
     from sqlalchemy import text as _text
     from app.core.email_templates import price_drop_email
+    from app.services.email_digest import enqueue
     db = SessionLocal()
 
     try:
@@ -1757,11 +1793,11 @@ def send_price_alert(item_id: int, old_price: float, new_price: float):
 
         # Get watchers with their user details via JOIN — avoids app.models ORM import
         watchers = db.execute(_text("""
-            SELECT u.email, u.username, u.full_name
+            SELECT u.id, u.email, u.username, u.full_name
             FROM item_watches iw
             JOIN users u ON u.id = iw.user_id
             WHERE iw.item_id = :item_id
-            AND u.email IS NOT NULL AND u.email != ''
+            AND u.is_active = true AND u.email IS NOT NULL AND u.email != ''
             AND (iw.target_price IS NULL OR :new_price <= iw.target_price)
         """), {"item_id": item_id, "new_price": new_price}).fetchall()
         if not watchers:
@@ -1776,12 +1812,13 @@ def send_price_alert(item_id: int, old_price: float, new_price: float):
                 old_price=old_price,
                 new_price=new_price,
                 currency_symbol=currency_symbol,
-                store_url=item_row.url,
+                store_url=None,  # Keep external/signed product URLs out of delayed mail.
                 wishlist_id=item_row.wishlist_id,
                 item_id=item_row.id,
                 base_url=_frontend_url(),
             )
-            send_email.delay(watcher.email, mail.subject, mail.text, mail.html)
+            enqueue(db, watcher.id, mail, audience='watcher', item_id=item_id, event_key=f'price-{old_price}-{new_price}')
+        db.commit()
 
     finally:
         db.close()
@@ -1800,14 +1837,21 @@ def send_birthday_notifications():
 
         today = datetime.utcnow().date()
         upcoming = []
+        grouped = {}
+        from app.services.email_digest import grouped_mail
 
-        all_users = db.query(User).filter(User.birthday.isnot(None)).all()
+        all_users = db.query(User).filter(User.birthday.isnot(None), User.is_active == True).all()
 
         for user in all_users:
             # Calculate next birthday
-            birthday_this_year = user.birthday.replace(year=today.year)
+            def birthday_in(year):
+                try:
+                    return user.birthday.replace(year=year)
+                except ValueError:  # Feb 29 in a non-leap year
+                    return user.birthday.replace(year=year, day=28)
+            birthday_this_year = birthday_in(today.year)
             if birthday_this_year < today:
-                birthday_this_year = user.birthday.replace(year=today.year + 1)
+                birthday_this_year = birthday_in(today.year + 1)
 
             days_until = (birthday_this_year - today).days
 
@@ -1834,12 +1878,16 @@ def send_birthday_notifications():
                     continue
                 notified_user_ids.add(member.user_id)
                 group_user = member.user
-                if group_user and group_user.email and group_user.notify_birthday_reminders:
+                if group_user and group_user.is_active and group_user.email and group_user.notify_birthday_reminders:
                     wishlists = [
                         (wl.id, wl.name) for wl in wishlists_visible_to(db, user.id, group_user.id)
                     ]
                     mail = birthday_email(person_name, days, wishlists, _frontend_url())
-                    send_email.delay(group_user.email, mail.subject, mail.text, mail.html)
+                    grouped.setdefault(group_user.id, (group_user, []))[1].append(mail)
+
+        for user, entries in grouped.values():
+            mail = grouped_mail(user.full_name or user.username, 'Upcoming birthdays', entries, _frontend_url())
+            send_email.delay(user.email, mail.subject, mail.text, mail.html)
 
     finally:
         db.close()

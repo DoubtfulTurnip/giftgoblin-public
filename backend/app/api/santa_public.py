@@ -166,7 +166,7 @@ def get_me(
     owns_account = p.user_id is not None and current_user is not None and current_user.id == p.user_id
     event = p.event
     assignment = _assignment_for(db, p)
-    if event.status == "pending" or assignment is None:
+    if event.status in ("pending", "ended") or assignment is None:
         state = "none"
     else:
         state = "locked" if p.pin_hash else "hidden"
@@ -213,6 +213,7 @@ def update_me(
     p: SecretSantaParticipant = Depends(_me),
     current_user: Optional[User] = Depends(get_optional_current_user),
 ):
+    _require_active(db, p)
     sent = body.model_fields_set
     if "email" in sent and p.source == "member":
         raise HTTPException(status_code=403, detail="This page uses your account email, so it cannot be changed here.")
@@ -290,6 +291,7 @@ def update_me(
 
 @router.put("/me/{token}/pin")
 def put_pin(body: PinSet, db: Session = Depends(get_db), p: SecretSantaParticipant = Depends(_me)):
+    _require_active(db, p)
     try:
         if p.pin_hash:
             if not body.current_pin:
@@ -307,6 +309,7 @@ def delete_pin(
     db: Session = Depends(get_db),
     p: SecretSantaParticipant = Depends(_me),
 ):
+    _require_active(db, p)
     try:
         santa.clear_pin(db, p, body.pin if body else None)
     except SantaError as exc:
@@ -325,6 +328,13 @@ def reveal(
     p = _me(token, db)
     try:
         return santa.reveal(db, p, body.pin if body else None)
+    except SantaError as exc:
+        _raise(exc)
+
+
+def _require_active(db: Session, p: SecretSantaParticipant):
+    try:
+        santa.require_active(db, p.event)
     except SantaError as exc:
         _raise(exc)
 
@@ -354,6 +364,7 @@ def opt_in(db: Session = Depends(get_db), p: SecretSantaParticipant = Depends(_m
 
 @router.post("/me/{token}/link-saved")
 def link_saved(db: Session = Depends(get_db), p: SecretSantaParticipant = Depends(_me)):
+    _require_active(db, p)
     p.link_saved_at = datetime.now(timezone.utc)
     db.commit()
     return {"link_saved": True}
@@ -366,6 +377,7 @@ def _email_link_key(request: Request) -> str:
 @router.post("/me/{token}/email-link")
 @limiter.limit("3/hour", key_func=_email_link_key)
 def email_link(request: Request, token: str, db: Session = Depends(get_db), p: SecretSantaParticipant = Depends(_me)):
+    _require_active(db, p)
     if not p.email:
         raise HTTPException(status_code=400, detail="Add an email address first.")
     if not santa_mail.email_enabled():

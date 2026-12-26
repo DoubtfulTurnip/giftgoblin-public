@@ -1001,13 +1001,14 @@ class ApiService {
     name: string,
     budget?: number,
     currency?: string,
-    extra: { description?: string } = {}
+    extra: { description?: string; auto_end_year?: number } = {}
   ): Promise<any> {
     const params = new URLSearchParams();
     params.append('name', name);
     if (budget != null) params.append('budget', String(budget));
     if (currency) params.append('currency', currency);
     if (extra.description) params.append('description', extra.description);
+    if (extra.auto_end_year != null) params.append('auto_end_year', String(extra.auto_end_year));
     const response = await this.api.post(`/api/groups/${groupId}/secret-santa`, params, {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     });
@@ -1056,6 +1057,11 @@ class ApiService {
 
   async secretSantaOptIn(groupId: number, eventId: number): Promise<any> {
     const response = await this.api.delete(`/api/groups/${groupId}/secret-santa/${eventId}/opt-out`);
+    return response.data;
+  }
+
+  async endSecretSantaEvent(groupId: number, eventId: number): Promise<SantaEventSummary> {
+    const response = await this.api.post('/api/groups/' + groupId + '/secret-santa/' + eventId + '/end');
     return response.data;
   }
 

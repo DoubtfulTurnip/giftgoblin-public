@@ -30,10 +30,15 @@ def tasks_module(monkeypatch):
 @pytest.fixture
 def sent(monkeypatch, tasks_module):
     emails = []
-    monkeypatch.setattr(
-        tasks_module, "send_email",
-        SimpleNamespace(delay=lambda to, subject, text, html=None: emails.append((to, subject, text, html))),
-    )
+    from app.services import email_digest
+    from app.models.user import User
+    original = email_digest.enqueue
+    def capture(db, user_id, mail, **kwargs):
+        queued = original(db, user_id, mail, **kwargs)
+        if queued:
+            emails.append((db.get(User, user_id).email, mail.subject, mail.text, mail.html))
+        return queued
+    monkeypatch.setattr(email_digest, 'enqueue', capture)
     return emails
 
 

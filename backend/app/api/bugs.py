@@ -15,7 +15,8 @@ from app.models.bug_vote import BugVote
 from app.models.notification import Notification
 from app.models.user import User
 from app.core.mailer import send_email
-from app.core.email_templates import bug_status_email, new_report_admin_email
+from app.core.email_templates import bug_status_email, simple_email, url_for
+from app.services.email_digest import enqueue
 from app.core.config import settings
 
 router = APIRouter()
@@ -102,23 +103,20 @@ def submit_report(
 
     db.commit()
 
-    # Send email to admins (non-blocking)
+    # Report descriptions stay in the admin panel; batch summaries without
+    # copying user-provided free text or page data into the outbound queue.
     for admin in admins:
-        if admin.email:
-            mail = new_report_admin_email(
-                type_label=type_label,
-                is_bug=report_type == "bug",
-                reporter=reporter_name,
-                summary=summary,
-                description=report.description,
-                page_url=report.page_url,
-                base_url=settings.FRONTEND_URL,
+        if admin.is_active and admin.email:
+            mail = simple_email(
+                f"New {type_label} #{report.id}",
+                f"New {type_label}",
+                [f"Report #{report.id} was submitted.", "Open the Admin panel to read the report."],
+                settings.FRONTEND_URL,
+                "Open Admin panel",
+                url_for(settings.FRONTEND_URL, "/admin"),
             )
-            threading.Thread(
-                target=send_email,
-                args=(admin.email, mail.subject, mail.text, mail.html),
-                daemon=True,
-            ).start()
+            enqueue(db, admin.id, mail, audience="admin", event_key=f"feedback-{report.id}")
+    db.commit()
 
     # Award achievement to authenticated users who submit reports
     if current_user:

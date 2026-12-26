@@ -198,6 +198,8 @@ def link_account_by_email(db: Session, p: SecretSantaParticipant) -> bool:
     try:
         if p.user_id is not None or p.status == "removed" or not p.email:
             return False
+        if lock_event(db, p.event).status == "ended":
+            return False
         user = _find_user_by_email(db, p.email)
         if user is None:
             return False
@@ -234,6 +236,7 @@ def join_as_guest(
     pin: str | None,
     source: str = "guest",
 ) -> tuple[SecretSantaParticipant, str]:
+    event = lock_event(db, event)
     if event.status != "pending" or (source != "organiser" and not event.join_enabled):
         raise SantaError(409, "This Secret Santa is not accepting new people.")
     name = _check_name(display_name)
@@ -321,6 +324,7 @@ def participant_for_user(db: Session, event: SecretSantaEvent, user: User) -> Se
 
 
 def join_as_user(db: Session, event: SecretSantaEvent, user: User) -> SecretSantaParticipant:
+    event = require_active(db, event)
     existing = participant_for_user(db, event, user)
     if existing:
         if existing.status == "removed":
@@ -466,7 +470,7 @@ def set_shared_wishlists(db: Session, p: SecretSantaParticipant, wishlist_ids: l
 
 
 def reveal(db: Session, p: SecretSantaParticipant, pin: str | None) -> dict:
-    event = p.event
+    event = require_active(db, p.event)
     if event.status not in ("drawn", "complete"):
         raise SantaError(400, "The draw has not happened yet.")
     if p.status != "in":
@@ -597,3 +601,62 @@ def revoke_wishlist_shares(db: Session, event: SecretSantaEvent, wishlist_id: in
         GuestWishlistShare.secret_santa_participant_id.in_(ids),
         GuestWishlistShare.wishlist_id == wishlist_id,
     ).update({"is_active": False}, synchronize_session=False)
+
+
+def christmas_deadline(year: int, timezone_name: str | None, now=None):
+    """Close at the end of December 25 in the organiser's profile timezone."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    now = now or datetime.now(timezone.utc)
+    try:
+        tz = ZoneInfo(timezone_name or "UTC")
+    except (ValueError, ZoneInfoNotFoundError):
+        tz = ZoneInfo("UTC")
+    if not (now.astimezone(tz).year <= year <= now.astimezone(tz).year + 10):
+        raise SantaError(422, "Choose a Christmas year within the next ten years.")
+    deadline = datetime(year, 12, 26, tzinfo=tz).astimezone(timezone.utc)
+    if deadline <= now:
+        raise SantaError(422, "That Christmas has already ended. Choose a future year.")
+    return deadline, tz.key
+
+
+def require_active(db: Session, event: SecretSantaEvent) -> SecretSantaEvent:
+    event = lock_event(db, event)
+    if event.status == "ended":
+        raise SantaError(409, "This Secret Santa has ended.")
+    return event
+
+
+def end_event(db: Session, event: SecretSantaEvent, now=None) -> bool:
+    """Idempotently close without deleting participants or assignments."""
+    event = lock_event(db, event)
+    if event.status == "ended":
+        return False
+    event.status = "ended"
+    event.join_enabled = False
+    event.ended_at = now or _now()
+    deactivate_santa_shares(db, event)
+    db.commit()
+    return True
+
+
+def close_due_events(db: Session, now=None) -> int:
+    now = now or _now()
+    events = db.query(SecretSantaEvent).filter(
+        SecretSantaEvent.status.in_(("pending", "drawn", "complete")),
+        SecretSantaEvent.auto_end_at.isnot(None),
+        SecretSantaEvent.auto_end_at <= now,
+    ).all()
+    ended = 0
+    for event in events:
+        event = lock_event(db, event)
+        deadline = event.auto_end_at
+        if deadline is not None and deadline.tzinfo is None:
+            from datetime import timezone
+            deadline = deadline.replace(tzinfo=timezone.utc)
+        if event.status != "ended" and deadline is not None and deadline <= now:
+            ended += end_event(db, event, now)
+        else:
+            db.rollback()
+    return ended
