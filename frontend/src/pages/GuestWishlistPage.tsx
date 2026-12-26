@@ -1,3 +1,4 @@
+import { publicOrigin } from '../utils/serverConnection';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CloudOff, Gift, Lock, ShoppingBag } from 'lucide-react';
 import api from '../services/api';
@@ -57,7 +58,7 @@ export function GuestWishlistPage() {
   const linkButtonRef = useRef<HTMLButtonElement>(null);
   const claimsButtonRef = useRef<HTMLButtonElement>(null);
 
-  const personalUrl = `${window.location.origin}/share/${token}?session=${encodeURIComponent(guest.id)}`;
+  const personalUrl = `${publicOrigin()}/share/${token}?session=${encodeURIComponent(guest.id)}`;
 
   const announce = useCallback((message: string, ms = 6000) => {
     window.clearTimeout(statusTimer.current);

@@ -12,6 +12,8 @@ import { PublicBugReport } from '../types';
 import { BrowserPushCard } from '../components/BrowserPushCard';
 import { PhonePushCard } from '../components/PhonePushCard';
 import { registerPhone } from '../utils/pushNotifications';
+import { ChangeServerButton } from '../components/ServerConnection';
+import { isBundledAndroid, nativeServerOrigin } from '../utils/serverConnection';
 import { isNativeApp } from '../utils/nativeAuth';
 
 export function SettingsPage() {
@@ -207,7 +209,7 @@ export function SettingsPage() {
         updated.notify_reservation_push,
       );
       await refreshUser();
-      if (field === 'notify_reservation_push' && value && isNativeApp()) {
+      if (field === 'notify_reservation_push' && value && isNativeApp() && !isBundledAndroid()) {
         const phone = await registerPhone();
         if (!phone.ok) {
           setNotifMessage({ type: 'error', text: `Saved, but this phone is not ready for push yet. ${phone.detail}` });
@@ -939,7 +941,7 @@ export function SettingsPage() {
                   <div>
                     <p className="text-sm font-medium text-gray-900 dark:text-gray-100">Push notification</p>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {isNativeApp()
+                      {isBundledAndroid() ? 'Shows in your in-app bell (remote phone push is unavailable in this build).' : isNativeApp()
                         ? 'Send a notification to this phone the day before. It also shows in your notification bell'
                         : 'Send a notification to the Android app and to browsers where push is turned on. It also shows in your notification bell'}
                     </p>
@@ -950,7 +952,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        {isNativeApp() ? <PhonePushCard /> : <BrowserPushCard />}
+        {isBundledAndroid() ? <Card><CardContent className="space-y-3"><h2 className="font-semibold text-text-primary">Android app connection</h2><p className="text-text-secondary break-all">Server: {nativeServerOrigin()}</p><ChangeServerButton /><p className="text-sm text-text-secondary">This privacy-clean build has no shared push-provider configuration. In-app notifications and your server email preferences still work.</p></CardContent></Card> : isNativeApp() ? <PhonePushCard /> : <BrowserPushCard />}
 
         {/* Account Info */}
         <Card>

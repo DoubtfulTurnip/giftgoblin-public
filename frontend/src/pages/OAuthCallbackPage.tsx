@@ -5,6 +5,7 @@ import api from '../services/api';
 import { safeNextPath } from '../utils/redirect';
 import { useAuth } from '../context/AuthContext';
 import { takeOAuthVerifier } from '../utils/oauthSession';
+import { nativeServerOrigin } from '../utils/serverConnection';
 import { APP_CALLBACK_URL, isAppLoginState, isNativeApp } from '../utils/nativeAuth';
 
 export function OAuthCallbackPage() {
@@ -36,7 +37,7 @@ export function OAuthCallbackPage() {
       }
 
       try {
-        const verifier = takeOAuthVerifier(isNativeApp(), state);
+        const verifier = takeOAuthVerifier(isNativeApp(), state, nativeServerOrigin());
         if (!verifier) {
           setError('This sign-in was not started here or has expired. Return to login and try again.');
           return;

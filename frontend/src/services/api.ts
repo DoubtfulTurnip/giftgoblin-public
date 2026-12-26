@@ -1,3 +1,4 @@
+import { isBundledAndroid, nativeServerOrigin } from '../utils/serverConnection';
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import {
   AuthResponse,
@@ -37,7 +38,7 @@ import { markServerDown, markServerUp, markShowingSaved } from '../utils/connect
 
 const runtimeApiUrl = window.__APP_CONFIG__?.API_URL;
 const envApiUrl = import.meta.env.VITE_API_URL;
-const API_URL = runtimeApiUrl || envApiUrl || 'http://localhost:8001';
+const API_URL = isBundledAndroid() ? nativeServerOrigin() ?? '' : runtimeApiUrl || envApiUrl || 'http://localhost:8001';
 const REQUEST_TIMEOUT_MS = 20000;
 const LONG_REQUEST_TIMEOUT_MS = 200000;
 
@@ -649,7 +650,7 @@ class ApiService {
   }
 
   async getGuestMyContributions(shareToken: string, guestSessionToken: string): Promise<Array<{ id: number; item_id: number; amount: number }>> {
-    const response = await axios.get(`/api/guest/${shareToken}/my-contributions?session=${encodeURIComponent(guestSessionToken)}`);
+    const response = await this.publicApi.get(`/api/guest/${shareToken}/my-contributions?session=${encodeURIComponent(guestSessionToken)}`);
     return response.data;
   }
 
@@ -1346,7 +1347,7 @@ class ApiService {
   }
 
   async getGuestWishlist(token: string, sessionToken: string): Promise<any> {
-    const response = await axios.get(`/api/guest/${token}?session=${encodeURIComponent(sessionToken)}`);
+    const response = await this.publicApi.get(`/api/guest/${token}?session=${encodeURIComponent(sessionToken)}`);
     return response.data;
   }
 
@@ -1356,7 +1357,7 @@ class ApiService {
     params.append('guest_session_token', guestSessionToken);
     if (guestName) params.append('guest_name', guestName);
     params.append('quantity', String(quantity));
-    const response = await axios.post(`/api/guest/${token}/items/${itemId}/claim`, params, {
+    const response = await this.publicApi.post(`/api/guest/${token}/items/${itemId}/claim`, params, {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     });
     return response.data;
@@ -1365,7 +1366,7 @@ class ApiService {
   async guestUnclaimItem(token: string, itemId: number, guestSessionToken: string): Promise<void> {
     const params = new URLSearchParams();
     params.append('guest_session_token', guestSessionToken);
-    await axios.delete(`/api/guest/${token}/items/${itemId}/claim`, {
+    await this.publicApi.delete(`/api/guest/${token}/items/${itemId}/claim`, {
       data: params,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     });

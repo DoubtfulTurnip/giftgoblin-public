@@ -1,6 +1,14 @@
 # GiftGoblin
 
-GiftGoblin is a self-hosted web app for wishlists, gift reservations, groups, Secret Santa, and price tracking. It ships a React frontend, a FastAPI backend, and a background worker. This web edition does not include a signed Android app.
+GiftGoblin is a self-hosted web app for wishlists, gift reservations, groups, Secret Santa, and price tracking. It ships a React frontend, a FastAPI backend, and a background worker. The signed Android app is provided in GitHub Releases.
+
+## Android app
+
+Download the signed APK and its SHA-256 checksum from [Releases](../../releases). Install it on Android 7 or later, then enter your own GiftGoblin server HTTPS address. The app checks available login methods and offers local login or single sign-on according to your server configuration. A valid, device-trusted TLS certificate is required, including for private network servers. No private deployment address or Firebase configuration is bundled.
+
+For Android connectivity, the server must allow the exact CORS origin `https://localhost`; do not use wildcard origins. For OIDC, configure the existing Android callback `giftgoblin://oauth/callback` and use the system browser. The app is a separate installation from earlier deployment-specific APKs; if both are installed Android may prompt you to choose the app that initiated login. Remote push notifications are not included in this generic edition; in-app and email notifications remain available.
+
+The Android APK is built unsigned in a GitHub-hosted job and signed in a separate release-only job after a versioned main merge. Routine PRs never use signing keys. Prepare a versioned change with `python scripts/prepare_release.py prepare MAJOR.MINOR.PATCH path/to/release-notes.md` before submitting a source-changing PR.
 
 ## Start from source
 

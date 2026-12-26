@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">GiftGoblin</string>
+    <string name="title_activity_main">GiftGoblin</string>
+    <string name="package_name">org.giftgoblin.app</string>
+    <string name="custom_url_scheme">org.giftgoblin.app</string>
+</resources>

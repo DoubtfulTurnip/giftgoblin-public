@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = "http://localhost:8080"
     
     # CORS
-    CORS_ORIGINS: List[str] = ["http://localhost:8080", "http://localhost:3000"]
+    CORS_ORIGINS: List[str] = ["http://localhost:8080", "http://localhost:3000", "https://localhost"]
     
     # Admin
     ADMIN_EMAIL: str = ""  # Optional: Set first admin email

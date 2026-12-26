@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import type { AxiosError } from 'axios';
 import { User } from '../types';
 import api from '../services/api';
+import { isBundledAndroid, publicOrigin } from '../utils/serverConnection';
+import { openAuthUrl } from '../utils/nativeAuth';
 import { forgetPushDevice } from '../utils/pushNotifications';
 import { disableWebPush } from '../utils/webPush';
 
@@ -95,14 +97,26 @@ export function AuthProvider({ children }: AuthProviderProps) {
       endSessionUrl = config.oauth_end_session_url || '';
     } catch {}
 
-    await forgetPushDevice();
-    await disableWebPush();
+    if (!isBundledAndroid()) {
+      await forgetPushDevice();
+      await disableWebPush();
+    }
     api.logout();
     setUser(null);
 
     if (endSessionUrl) {
       // Redirect to Authentik's end-session endpoint, which will then redirect back to the app
-      const redirectBack = encodeURIComponent(window.location.origin);
+      const redirectBack = encodeURIComponent(publicOrigin());
+      if (isBundledAndroid()) {
+        try {
+          const target = new URL(endSessionUrl);
+          if (target.protocol === 'https:' && !target.username && !target.password) {
+            target.searchParams.set('post_logout_redirect_uri', publicOrigin());
+            await openAuthUrl(target.href);
+          }
+        } catch {}
+        return;
+      }
       window.location.href = `${endSessionUrl}?post_logout_redirect_uri=${redirectBack}`;
     }
   };
