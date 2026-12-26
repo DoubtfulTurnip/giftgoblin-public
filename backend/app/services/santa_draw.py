@@ -106,4 +106,3 @@ def generate_derangement(ids, exclusions):
     if len(ids) <= _EXACT_LIMIT:
         return _exact_draw(ids, masks, _RANDOM)
     raise DrawRetryExhausted
-
