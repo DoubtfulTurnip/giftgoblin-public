@@ -2,7 +2,7 @@ name: Android release
 on:
   push:
     branches: [main]
-    paths: [VERSION]
+    paths: [VERSION, '.github/workflows/android-release.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -100,11 +100,31 @@ jobs:
           if "$tools/apksigner" verify unsigned.apk; then echo "Unexpected signed build"; exit 1; fi
           test -n "$KEYSTORE_BASE64" && test -n "$KEYSTORE_PASSWORD" && test -n "$EXPECTED_CERT"
           keystore="$(mktemp)"
-          trap 'rm -f "$keystore"' EXIT
+          cert_before="$(mktemp)"
+          cert_after="$(mktemp)"
+          verification="$(mktemp)"
+          trap 'rm -f "$keystore" "$cert_before" "$cert_after" "$verification"' EXIT
           printf %s "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          "$tools/apksigner" version
+          keytool -exportcert -alias "$KEY_ALIAS" -keystore "$keystore" -storetype PKCS12 -storepass:env KEYSTORE_PASSWORD -file "$cert_before" >/dev/null
+          expected="${EXPECTED_CERT,,}"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          before="$(sha256sum "$cert_before" | cut -d' ' -f1)"
+          if [[ "$before" != "$expected" ]]; then
+            echo "Signing input certificate does not match approved fingerprint"
+            exit 1
+          fi
           "$tools/apksigner" sign --ks "$keystore" --ks-type PKCS12 --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --ks-key-alias "$KEY_ALIAS" --out "GiftGoblin-$VERSION.apk" unsigned.apk
-          actual="$("$tools/apksigner" verify --print-certs "GiftGoblin-$VERSION.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
-          test "$actual" = "$EXPECTED_CERT"
+          "$tools/apksigner" verify --verbose --print-certs --print-certs-pem "GiftGoblin-$VERSION.apk" > "$verification"
+          grep -Fx 'Number of signers: 1' "$verification"
+          test "$(grep -c '^-----BEGIN CERTIFICATE-----' "$verification")" -eq 1
+          sed -n '/^-----BEGIN CERTIFICATE-----$/,/^-----END CERTIFICATE-----$/p' "$verification" | openssl x509 -outform DER > "$cert_after"
+          actual="$(sha256sum "$cert_after" | cut -d' ' -f1)"
+          if [[ "$actual" != "$expected" ]] || ! cmp -s "$cert_before" "$cert_after"; then
+            echo "Signed APK certificate does not match approved fingerprint"
+            exit 1
+          fi
+          echo "Verified signed APK certificate SHA-256: $actual"
           sha256sum "GiftGoblin-$VERSION.apk" > "GiftGoblin-$VERSION.apk.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
