@@ -1,7 +1,6 @@
 import hashlib
 import hmac
 import logging
-import random
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -23,6 +22,7 @@ from app.models.group import (
 )
 from app.models.user import User
 from app.models.wishlist import GuestWishlistShare
+from app.services.santa_draw import DrawRetryExhausted, generate_derangement as _generate_derangement
 
 logger = logging.getLogger(__name__)
 
@@ -513,22 +513,6 @@ def progress(event: SecretSantaEvent) -> dict:
     }
 
 
-def _generate_derangement(ids: list[int], exclusions: set) -> dict | None:
-    for _ in range(200):
-        shuffled = ids[:]
-        random.shuffle(shuffled)
-        assignment = dict(zip(ids, shuffled))
-        valid = all(
-            assignment[g] != g
-            and (g, assignment[g]) not in exclusions
-            and (assignment[g], g) not in exclusions
-            for g in ids
-        )
-        if valid:
-            return assignment
-    return None
-
-
 def lock_event(db: Session, event: SecretSantaEvent) -> SecretSantaEvent:
     db.refresh(event, with_for_update=True)
     return event
@@ -554,7 +538,14 @@ def run_draw(db: Session, event: SecretSantaEvent) -> None:
         for ex in db.query(SecretSantaExclusion).filter(SecretSantaExclusion.event_id == event.id).all()
         if ex.participant_a_id is not None and ex.participant_b_id is not None
     }
-    mapping = _generate_derangement(list(by_id), pairs)
+    try:
+        mapping = _generate_derangement(list(by_id), pairs)
+    except DrawRetryExhausted:
+        raise SantaError(
+            422,
+            "A valid draw exists, but the current exclusions make a fair draw difficult. "
+            "Try again or reduce the exclusions.",
+        )
     if mapping is None:
         raise SantaError(
             422, "Could not find a valid assignment with the current exclusions. Try removing some exclusions."
