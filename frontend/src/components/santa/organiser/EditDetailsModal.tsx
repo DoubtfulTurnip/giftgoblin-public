@@ -6,6 +6,7 @@ import { Button, Modal } from '../../ui';
 import { ErrorSummary, Field, inputClass, motionSafe, primaryClass } from '../santaForm';
 import type { SummaryEntry } from '../santaForm';
 import { CurrencySelect, ErrorLine } from './organiserShared';
+import { ChristmasEndField } from './ChristmasEndField';
 import { santaErrorMessage } from '../../../utils/santaErrors';
 import type { SantaEventSummary } from '../../../types/santa';
 
@@ -33,6 +34,8 @@ function EditForm({ groupId, event, onClose, onSaved }: Omit<EditDetailsModalPro
   const [budget, setBudget] = useState(event.budget != null ? String(event.budget) : '');
   const [currency, setCurrency] = useState(event.currency || '');
   const [drawDate, setDrawDate] = useState(dateValue(event.draw_date));
+  const originalYear = event.auto_end_at ? new Date(event.auto_end_at).getUTCFullYear() : null;
+  const [endYear, setEndYear] = useState<number | null>(originalYear);
   const [note, setNote] = useState(event.description || '');
   const [errors, setErrors] = useState<{ name?: string; budget?: string }>({});
   const [formError, setFormError] = useState('');
@@ -61,6 +64,7 @@ function EditForm({ groupId, event, onClose, onSaved }: Omit<EditDetailsModalPro
         currency: currency || null,
         draw_date: drawDate || null,
         description: note.trim() || null,
+        ...(endYear !== originalYear ? { auto_end_year: endYear } : {}),
       });
       onSaved();
       onClose();
@@ -130,6 +134,7 @@ function EditForm({ groupId, event, onClose, onSaved }: Omit<EditDetailsModalPro
           />
         )}
       </Field>
+      <ChristmasEndField year={endYear} onChange={setEndYear} />
       <div className="flex flex-wrap justify-end gap-3 pt-1">
         <Button type="button" variant="secondary" className={clsx('min-h-[44px]', motionSafe)} onClick={onClose} disabled={saving}>
           Cancel

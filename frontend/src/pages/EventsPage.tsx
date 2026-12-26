@@ -9,6 +9,7 @@ import { Layout, PageHeader } from '../components/Layout';
 import { Button, Card, CardContent, Modal } from '../components/ui';
 import { Field, inputClass, motionSafe, primaryClass } from '../components/santa/santaForm';
 import { CreateSantaModal } from '../components/santa/organiser/CreateSantaModal';
+import { EndEventButton } from '../components/santa/organiser/EndEventButton';
 import { DeleteEventButton } from '../components/santa/organiser/DeleteEventModal';
 import { OpenMyPageButton } from '../components/santa/organiser/OpenMyPageButton';
 import { STATUS_STYLE, STATUS_WORDS, budgetText } from '../components/santa/organiser/organiserShared';
@@ -68,7 +69,8 @@ function EventCard({ event }: { event: SantaMyEvent }) {
             {event.is_organiser && (
               <DeleteEventButton groupId={event.group.id} eventId={event.id} eventName={event.name} status={event.status} compact />
             )}
-            {event.is_member && <OpenMyPageButton groupId={event.group.id} eventId={event.id} eventName={event.name} />}
+            {event.is_organiser && event.status !== 'ended' && <EndEventButton groupId={event.group.id} eventId={event.id} eventName={event.name} />}
+            {event.is_member && event.status !== 'ended' && <OpenMyPageButton groupId={event.group.id} eventId={event.id} eventName={event.name} />}
           </div>
           {!event.is_member && !event.is_organiser && (
             <p className="text-sm text-text-secondary">Use the personal link you were sent to open this event.</p>

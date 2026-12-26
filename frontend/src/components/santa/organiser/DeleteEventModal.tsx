@@ -49,7 +49,7 @@ export function DeleteEventModal({ groupId, eventId, eventName, status, overview
   const loading = !overview && fetched.isLoading;
   const count = info?.notify_count;
   const nobody = count === 0;
-  const drawn = status !== 'pending';
+  const drawn = status !== 'pending' && status !== 'ended';
 
   useEffect(() => {
     keepRef.current?.focus();
@@ -87,7 +87,7 @@ export function DeleteEventModal({ groupId, eventId, eventName, status, overview
     <Modal isOpen onClose={close} title="Delete this Secret Santa?" returnFocusRef={returnFocusRef}>
       <div className="space-y-4">
         <div className="space-y-2 text-base text-text-secondary">
-          {drawn ? (
+          {status === 'ended' ? <p>This event and its saved history will be permanently removed.</p> : drawn ? (
             <p>
               The draw will be discarded. Nobody will be able to see who they were matched with, and every personal link
               will stop working.
@@ -100,7 +100,7 @@ export function DeleteEventModal({ groupId, eventId, eventName, status, overview
           <p>This cannot be undone.</p>
         </div>
 
-        <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-surface-overlay p-3">
+        {status !== 'ended' && <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-surface-overlay p-3">
           <div className="min-w-0">
             <p id={labelId} className="text-base font-medium text-text-primary">
               Email everyone to tell them it has been cancelled
@@ -131,7 +131,7 @@ export function DeleteEventModal({ groupId, eventId, eventName, status, overview
               )}
             />
           </button>
-        </div>
+        </div>}
 
         <ErrorLine message={error} />
 

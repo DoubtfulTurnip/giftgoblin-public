@@ -81,11 +81,12 @@ export function dateText(value: string | null): string | null {
   return formatLongDate(value);
 }
 
-export const STATUS_WORDS = { pending: 'Draft', drawn: 'Drawn', complete: 'Complete' } as const;
+export const STATUS_WORDS = { pending: 'Draft', drawn: 'Drawn', complete: 'Complete', ended: 'Ended' } as const;
 
 export const STATUS_STYLE: Record<SantaEventSummary['status'], string> = {
   pending: 'border-border bg-surface-overlay text-text-primary',
   drawn: 'border-blue-300 bg-blue-100 text-blue-900 dark:border-blue-800/50 dark:bg-blue-950/50 dark:text-blue-200',
+  ended: 'border-border bg-surface-overlay text-text-secondary',
   complete: 'border-goblin-200 bg-goblin-100 text-goblin-800 dark:border-goblin-800/40 dark:bg-goblin-950/60 dark:text-goblin-300',
 };
 

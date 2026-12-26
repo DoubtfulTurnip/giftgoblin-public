@@ -61,7 +61,7 @@ class SecretSantaEvent(Base):
     budget = Column(Float, nullable=True)
     currency = Column(String(3), nullable=True, default="USD")
     draw_date = Column(DateTime(timezone=True), nullable=True)
-    status = Column(String(16), nullable=False, default="pending")  # pending | drawn | closed
+    status = Column(String(16), nullable=False, default="pending")  # pending | drawn | complete | ended
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     join_token = Column(String(32), unique=True, nullable=True, index=True)
@@ -69,12 +69,17 @@ class SecretSantaEvent(Base):
     exchange_date = Column(DateTime(timezone=True), nullable=True)
     description = Column(Text, nullable=True)
     gift_reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
+    auto_end_at = Column(DateTime(timezone=True), nullable=True)
+    auto_end_timezone = Column(String(64), nullable=True)
+    ended_at = Column(DateTime(timezone=True), nullable=True)
 
     group = relationship("Group")
     creator = relationship("User", foreign_keys=[created_by])
     assignments = relationship("SecretSantaAssignment", back_populates="event", cascade="all, delete-orphan")
     exclusions = relationship("SecretSantaExclusion", back_populates="event", cascade="all, delete-orphan")
     participants = relationship("SecretSantaParticipant", back_populates="event", cascade="all, delete-orphan")
+
+    __table_args__ = (Index("ix_secret_santa_due", "status", "auto_end_at"),)
 
 
 class SecretSantaParticipant(Base):

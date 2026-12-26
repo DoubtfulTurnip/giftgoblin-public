@@ -2,6 +2,7 @@ import { CalendarDays, PiggyBank, Pencil } from 'lucide-react';
 import { clsx } from 'clsx';
 import { Button } from '../../ui';
 import { motionSafe } from '../santaForm';
+import { EndEventButton } from './EndEventButton';
 import { OpenMyPageButton } from './OpenMyPageButton';
 import { STATUS_STYLE, STATUS_WORDS, budgetText, dateText } from './organiserShared';
 import type { SantaEventSummary } from '../../../types/santa';
@@ -17,6 +18,8 @@ export function EventHeader({ groupId, event, onEdit }: EventHeaderProps) {
   const draw = dateText(event.draw_date);
   const facts: { icon: React.ReactNode; text: string }[] = [];
   if (budget) facts.push({ icon: <PiggyBank className="h-4 w-4" aria-hidden="true" />, text: `Budget ${budget}` });
+  if (event.auto_end_at) facts.push({ icon: <CalendarDays className="h-4 w-4" aria-hidden="true" />, text: 'Auto-end: 25 Dec ' + new Date(event.auto_end_at).getUTCFullYear() + ' (' + (event.auto_end_timezone || 'UTC') + ')' });
+  if (event.ended_at) facts.push({ icon: <CalendarDays className="h-4 w-4" aria-hidden="true" />, text: 'Ended ' + dateText(event.ended_at) });
   if (draw) facts.push({ icon: <CalendarDays className="h-4 w-4" aria-hidden="true" />, text: `Draw on ${draw}` });
 
   return (
@@ -44,13 +47,14 @@ export function EventHeader({ groupId, event, onEdit }: EventHeaderProps) {
         </ul>
       )}
       {event.description && <p className="whitespace-pre-line break-words text-base text-text-secondary">{event.description}</p>}
-      <div className="flex flex-wrap gap-2">
+      {event.status !== 'ended' && <div className="flex flex-wrap gap-2">
         <OpenMyPageButton groupId={groupId} eventId={event.id} eventName={event.name} />
         <Button type="button" variant="secondary" className={clsx('min-h-[44px] gap-2', motionSafe)} onClick={onEdit}>
           <Pencil className="h-4 w-4" aria-hidden="true" />
           Edit details
         </Button>
-      </div>
+        <EndEventButton groupId={groupId} eventId={event.id} eventName={event.name} />
+      </div>}
     </div>
   );
 }

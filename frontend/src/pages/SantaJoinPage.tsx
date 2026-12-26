@@ -531,7 +531,9 @@ export function SantaJoinPage() {
     return (
       <Shell>
         <Message title="Joining has closed">
-          {info.status !== 'pending' ? (
+          {info.status === 'ended' ? (
+            <p>This Secret Santa has ended.</p>
+          ) : info.status !== 'pending' ? (
             <p>The draw has already happened. Ask {organiser} to add you.</p>
           ) : (
             <p>Joining is closed for now. Ask {organiser} to add you.</p>

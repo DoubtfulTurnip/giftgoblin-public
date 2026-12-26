@@ -131,9 +131,15 @@ export function SantaEventPage() {
         </Link>
 
         <EventHeader groupId={groupId} event={event} onEdit={() => setEditing(true)} />
-        <OrganiserSteps current={current} rulesCount={data.exclusions.length} hint={hint} />
+        {event.status !== 'ended' && <OrganiserSteps current={current} rulesCount={data.exclusions.length} hint={hint} />}
 
-        {pending ? (
+        {event.status === 'ended' ? (
+          <section className="rounded-lg border border-border bg-surface p-4 space-y-3">
+            <h2 className="font-display text-xl text-text-primary">Event history</h2>
+            <p className="text-text-secondary">This event has ended. No new joins, gift reveals or reminders are available.</p>
+            <ul className="space-y-1 text-text-primary">{data.participants.map(p => <li key={p.id}>{p.display_name} · {p.status === 'in' ? 'Joined' : 'Opted out'}</li>)}</ul>
+          </section>
+        ) : pending ? (
           <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
             <div className="space-y-5">
               {invite}
@@ -167,7 +173,7 @@ export function SantaEventPage() {
         <DeleteEventArea groupId={groupId} eventId={eventId} eventName={event.name} status={event.status} overview={data} />
       </div>
 
-      <EditDetailsModal isOpen={editing} groupId={groupId} event={event} onClose={() => setEditing(false)} onSaved={refresh} />
+      <EditDetailsModal isOpen={editing && event.status !== 'ended'} groupId={groupId} event={event} onClose={() => setEditing(false)} onSaved={refresh} />
       </AnnounceContext.Provider>
     </Layout>
   );

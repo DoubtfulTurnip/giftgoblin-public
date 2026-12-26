@@ -239,34 +239,24 @@ def test_cloud_tier_respects_monthly_limit(tasks_module, monkeypatch):
     assert len(calls) == 2
     assert tasks_module._tier_outages.get() == [TIER]
 
-def test_fetch_tier_alerts_only_send_to_active_admin_mailboxes(tasks_module, monkeypatch):
-    from sqlalchemy import create_engine, text
-    from sqlalchemy.orm import sessionmaker
-
-    engine = create_engine("sqlite://")
-    with engine.begin() as conn:
-        conn.execute(text(
-            "CREATE TABLE users (email TEXT, username TEXT, full_name TEXT, is_admin BOOLEAN, is_active BOOLEAN)"
-        ))
-        conn.execute(text(
-            "INSERT INTO users VALUES "
-            "('admin@example.com', 'admin', NULL, true, true), "
-            "('ADMIN@example.com', 'second-admin', NULL, true, true), "
-            "('user@example.com', 'user', NULL, false, true), "
-            "('inactive@example.com', 'inactive', NULL, true, false)"
-        ))
-
-    monkeypatch.setattr(tasks_module, "SessionLocal", sessionmaker(bind=engine))
+def test_fetch_tier_alerts_only_send_to_active_admin_mailboxes(tasks_module, db_session, monkeypatch):
+    from tests.conftest import create_user, TestingSessionLocal
+    from app.models.email_digest import EmailDigestNotice
+    admin = create_user(db_session, "admin@example.com", "admin", is_admin=True)
+    create_user(db_session, "ADMIN@example.com", "second-admin", is_admin=True)
+    create_user(db_session, "user@example.com", "user")
+    inactive = create_user(db_session, "inactive@example.com", "inactive", is_admin=True)
+    inactive.is_active = False
+    db_session.commit()
+    monkeypatch.setattr(tasks_module, "SessionLocal", TestingSessionLocal)
     monkeypatch.setattr(tasks_module, "_frontend_url", lambda: "https://giftgoblin.example")
-    sent = []
-    monkeypatch.setattr(tasks_module.send_email, "delay", lambda *args: sent.append(args))
+    monkeypatch.setattr(tasks_module.send_email, "delay", lambda *args: pytest.fail("Individual email was sent"))
     tier_health.trip(TIER, "Browserless Cloud", 401)
-
     tasks_module.notify_fetch_tier_unavailable(TIER, "Browserless Cloud", 401)
     tasks_module.notify_fetch_tier_recovered("Browserless Cloud")
-
-    assert len(sent) == 2
-    assert all(email.casefold() == "admin@example.com" for email, *_ in sent)
-    assert "has been paused" in sent[0][1]
-    assert "again again" not in sent[0][2]
-    assert "is working again" in sent[1][1]
+    notices = db_session.query(EmailDigestNotice).order_by(EmailDigestNotice.id).all()
+    assert len(notices) == 2
+    assert all(n.user_id == admin.id for n in notices)
+    assert "has been paused" in notices[0].subject
+    assert "again again" not in notices[0].body
+    assert "is working again" in notices[1].subject

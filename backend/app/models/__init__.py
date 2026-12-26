@@ -3,6 +3,7 @@ GiftGoblin database models.
 Import all models here to ensure they are registered with SQLAlchemy.
 """
 from app.models.notification import Notification
+from app.models.email_digest import EmailDigestNotice
 from app.models.device_token import DeviceToken
 from app.models.web_push_subscription import WebPushSubscription
 from app.models.group_share import GroupShare

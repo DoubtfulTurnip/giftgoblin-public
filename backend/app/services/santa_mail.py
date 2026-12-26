@@ -114,6 +114,9 @@ def _draw_done_message(event: SecretSantaEvent, p: SecretSantaParticipant) -> Me
 
 
 def send_draw_done(db: Session, event: SecretSantaEvent) -> dict:
+    db.refresh(event)
+    if event.status == "ended":
+        return {"sent": 0, "skipped": len(_active(event))}
     targets, skipped = _split(_active(event))
     _send([_draw_done_message(event, p) for p in targets])
     return {"sent": len(targets), "skipped": skipped}
