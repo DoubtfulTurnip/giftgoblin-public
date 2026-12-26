@@ -1,3 +1,4 @@
+import { publicOrigin } from '../../../utils/serverConnection';
 import { createContext, forwardRef, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { Check, Copy, Share2 } from 'lucide-react';
@@ -70,7 +71,7 @@ export function sourceLabel(source: string): string {
 }
 
 export function inviteUrl(joinPath: string): string {
-  return `${window.location.origin}${joinPath}`;
+  return `${publicOrigin()}${joinPath}`;
 }
 
 export function budgetText(event: Pick<SantaEventSummary, 'budget' | 'currency'>): string | null {

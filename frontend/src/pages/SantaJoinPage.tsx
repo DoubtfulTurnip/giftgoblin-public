@@ -1,3 +1,4 @@
+import { publicOrigin } from '../utils/serverConnection';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -257,7 +258,7 @@ export function SantaJoinPage() {
       setJoined({
         name: result.display_name,
         token: result.token,
-        url: window.location.origin + result.personal_path,
+        url: publicOrigin() + result.personal_path,
         hadEmail,
       });
       setLinkSaved(false);

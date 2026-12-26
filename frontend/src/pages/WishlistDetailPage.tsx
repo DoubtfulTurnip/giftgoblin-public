@@ -1,3 +1,4 @@
+import { publicOrigin } from '../utils/serverConnection';
 import { WishlistTransfer } from '../components/WishlistTransfer';
 import React, { useEffect, useRef, useState } from 'react';
 import { PriceHistoryChart } from '../components/PriceHistoryChart';
@@ -732,7 +733,7 @@ export function WishlistDetailPage() {
     setGuestShareCreating(true);
     try {
       const share = await api.createGuestShare(parseInt(id!), guestShareLabel || undefined);
-      const fullUrl = `${window.location.origin}${share.guest_url}`;
+      const fullUrl = `${publicOrigin()}${share.guest_url}`;
       setLatestGuestShareUrl(fullUrl);
       setGuestShareLabel('');
       setGuestShares(prev => [{ ...share, guest_url: fullUrl }, ...prev]);
@@ -2165,7 +2166,7 @@ export function WishlistDetailPage() {
                 ) : (
                   <div className="space-y-2 max-h-56 overflow-y-auto">
                     {guestShares.filter(s => s.is_active).map(share => {
-                      const fullUrl = share.guest_url.startsWith('http') ? share.guest_url : `${window.location.origin}${share.guest_url}`;
+                      const fullUrl = share.guest_url.startsWith('http') ? share.guest_url : `${publicOrigin()}${share.guest_url}`;
                       return (
                         <div key={share.id} className="rounded-lg border border-border p-3 space-y-2">
                           <div className="flex items-center justify-between text-sm">

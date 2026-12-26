@@ -36,6 +36,8 @@ import { SantaWelcomePage } from './pages/SantaWelcomePage';
 import { SantaEventPage } from './pages/SantaEventPage';
 import { SantaOpenPage } from './pages/SantaOpenPage';
 import { LoadingSpinner } from './components/ui';
+import { ServerSetup } from './components/ServerConnection';
+import { isBundledAndroid, nativeServerOrigin, publicOrigin } from './utils/serverConnection';
 import { BugReportButton } from './components/BugReportButton';
 
 // Protected route wrapper
@@ -115,16 +117,21 @@ function NativeAuthListener() {
   const navigate = useNavigate();
   React.useEffect(() => {
     if (!isNativeApp()) return;
-    const listener = CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+    let disposed = false;
+    const handle = (url: string) => {
+      if (disposed) return;
       const query = parseAppCallback(url);
       if (query) {
         navigate(`/oauth/callback?${query}`, { replace: true });
         return;
       }
-      const path = parseAppLink(url);
+      const path = parseAppLink(url, new URL(publicOrigin()).host);
       if (path) navigate(path);
-    });
+    };
+    const listener = CapacitorApp.addListener('appUrlOpen', ({ url }) => handle(url));
+    void CapacitorApp.getLaunchUrl().then(result => { if (result?.url) handle(result.url); }).catch(() => {});
     return () => {
+      disposed = true;
       listener.then((handle) => handle.remove());
     };
   }, [navigate]);
@@ -134,10 +141,10 @@ function NativeAuthListener() {
 function PushRegistration() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  React.useEffect(() => listenForForegroundPush(), []);
-  React.useEffect(() => listenForNotificationTaps((path) => navigate(path)), [navigate]);
+  React.useEffect(() => isBundledAndroid() ? undefined : listenForForegroundPush(), []);
+  React.useEffect(() => isBundledAndroid() ? undefined : listenForNotificationTaps((path) => navigate(path)), [navigate]);
   React.useEffect(() => {
-    if (user?.id) {
+    if (user?.id && !isBundledAndroid()) {
       startPushNotifications();
       syncWebPush();
     }
@@ -314,6 +321,9 @@ function AppRoutes() {
 }
 
 function App() {
+  if (isBundledAndroid() && !nativeServerOrigin()) {
+    return <ThemeProvider><ServerSetup /></ThemeProvider>;
+  }
   return (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>

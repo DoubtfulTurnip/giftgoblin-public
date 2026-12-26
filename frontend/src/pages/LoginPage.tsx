@@ -7,13 +7,15 @@ import api from '../services/api';
 import { safeNextPath } from '../utils/redirect';
 import { AuthConfig } from '../types';
 import { isNativeApp, openAuthUrl } from '../utils/nativeAuth';
+import { isBundledAndroid, nativeServerOrigin } from '../utils/serverConnection';
+import { ChangeServerButton } from '../components/ServerConnection';
 import { beginOAuthLogin, rememberOAuthState } from '../utils/oauthSession';
 
 const requestAuthUrl = async () => {
   const native = isNativeApp();
-  const challenge = await beginOAuthLogin(native);
+  const challenge = await beginOAuthLogin(native, nativeServerOrigin());
   const { auth_url } = await api.getOAuthUrl(challenge, native ? 'app' : 'web');
-  rememberOAuthState(native, auth_url);
+  rememberOAuthState(native, auth_url, nativeServerOrigin());
   return auth_url;
 };
 
@@ -42,7 +44,7 @@ export function LoginPage() {
         setServerStarting(false);
         setAuthConfig(config);
         // Auto-redirect to SSO if local login is disabled and OAuth is available
-        if (!config.local_login_enabled && config.oauth_login_enabled && !autoAuthStarted.current) {
+        if (!isBundledAndroid() && !config.local_login_enabled && config.oauth_login_enabled && config.oauth_configured && !autoAuthStarted.current) {
           autoAuthStarted.current = true;
           setRedirecting(true);
           try {
@@ -128,6 +130,7 @@ export function LoginPage() {
             the page will refresh automatically once it's ready.
           </p>
           <LoadingSpinner size="md" />
+          {isBundledAndroid() && <div className="mt-5"><ChangeServerButton /></div>}
         </div>
       </div>
     );
@@ -162,7 +165,8 @@ export function LoginPage() {
               </Alert>
             )}
 
-            {!mfaRequired && authConfig?.local_login_enabled !== false ? (
+            {!authConfig && !error && <p role="status" className="text-text-secondary">Loading sign-in options…</p>}
+            {!mfaRequired && authConfig?.local_login_enabled === true ? (
               <form onSubmit={handleSubmit} className="space-y-4">
                 <Input
                   label="Email"
@@ -215,7 +219,7 @@ export function LoginPage() {
               </form>
             ) : null}
 
-            {authConfig?.oauth_login_enabled && (isNativeApp() || authConfig?.local_login_enabled !== false) && (
+            {authConfig?.oauth_login_enabled && authConfig.oauth_configured && (isNativeApp() || authConfig?.local_login_enabled !== false) && (
               <div className={authConfig?.local_login_enabled !== false ? 'mt-6' : ''}>
                 {authConfig?.local_login_enabled !== false && (
                   <div className="relative">
@@ -239,6 +243,7 @@ export function LoginPage() {
               </div>
             )}
 
+            {isBundledAndroid() && <div className="mt-5 space-y-2"><p className="text-xs text-text-secondary break-all">Server: {nativeServerOrigin()}</p><ChangeServerButton /></div>}
             {authConfig?.allow_public_registration && (
               <p className="mt-6 text-center text-sm text-text-secondary">
                 Don't have an account?{' '}

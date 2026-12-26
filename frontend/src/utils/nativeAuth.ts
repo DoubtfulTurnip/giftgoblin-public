@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
+import { isBundledAndroid } from './serverConnection';
 
 export const APP_CALLBACK_URL = 'giftgoblin://oauth/callback';
 
@@ -39,6 +40,10 @@ export function safeInAppPath(value: unknown): string | null {
 
 export async function openAuthUrl(url: string): Promise<void> {
   if (isNativeApp()) {
+    if (isBundledAndroid()) {
+      const target = new URL(url);
+      if (target.protocol !== 'https:' || target.username || target.password) throw new Error('Sign-in requires a secure HTTPS browser address.');
+    }
     await Browser.open({ url });
   } else {
     window.location.href = url;

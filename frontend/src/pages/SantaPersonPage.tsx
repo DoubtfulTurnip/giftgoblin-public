@@ -1,3 +1,4 @@
+import { publicOrigin } from '../utils/serverConnection';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
@@ -221,7 +222,7 @@ export function SantaPersonPage() {
             <>
               <h2 className="font-display text-lg text-text-primary">Save this page so you can come back</h2>
               <PersonalLinkCard
-                url={window.location.href}
+                url={publicOrigin() + window.location.pathname + window.location.search + window.location.hash}
                 onSaved={async () => {
                   try {
                     await api.santaLinkSaved(token);
